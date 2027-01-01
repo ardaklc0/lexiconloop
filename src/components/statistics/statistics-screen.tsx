@@ -1,3 +1,4 @@
+import { reviewTotals } from "@/lib/review-history";
 import { ArrowLeft, BarChart3, FolderOpen, Languages } from "lucide-react";
 import { WeeklyReview } from "@/components/statistics/weekly-review";
 import { DueCount } from "@/components/ui/due-count";
@@ -14,7 +15,7 @@ function PerformanceRows({ rows }: { rows: PerformanceRow[] }) {
 }
 
 export function StatisticsScreen() {
-    const { cards, folders, logs, dailyGoal } = useAppData();
+    const { cards, folders, logs, archive, dailyGoal } = useAppData();
     const { queue } = useReview();
     // Re-render at midnight so the week, streak and estimates move to the new day.
     const today = useToday();
@@ -22,18 +23,24 @@ export function StatisticsScreen() {
     const weekStart = new Date(today);
     weekStart.setDate(weekStart.getDate() - 6);
     const weeklyLogs = logs.filter((log) => new Date(log.reviewedAt).getTime() >= weekStart.getTime());
-    const knownReviews = logs.filter((log) => log.rating !== "forgot").length;
-    const accuracy = logs.length ? Math.round((knownReviews / logs.length) * 100) : 0;
+    const { byWord, forgottenCounts, total, forgotten } = reviewTotals(logs, archive);
+    const knownReviews = total - forgotten;
+    const accuracy = total ? Math.round((knownReviews / total) * 100) : 0;
     const learnedCount = cards.filter((card) => card.state === "mastered").length;
     const cardById = new Map(cards.map((card) => [card.id, card]));
     const statsForCards = (groupCards: WordRecord[]) => {
-        const groupIds = new Set(groupCards.map((card) => card.id));
-        const groupLogs = logs.filter((log) => groupIds.has(log.wordId));
-        const remembered = groupLogs.filter((log) => log.rating !== "forgot").length;
+        let reviewed = 0;
+        let remembered = 0;
+        for (const card of groupCards) {
+            const counts = byWord.get(card.id);
+            if (!counts) continue;
+            reviewed += counts.total;
+            remembered += counts.total - counts.forgotten;
+        }
         return {
             cards: groupCards,
-            reviewed: groupLogs.length,
-            accuracy: groupLogs.length ? Math.round((remembered / groupLogs.length) * 100) : 0,
+            reviewed,
+            accuracy: reviewed ? Math.round((remembered / reviewed) * 100) : 0,
             mastered: groupCards.filter((card) => card.state === "mastered").length,
         };
     };
@@ -52,8 +59,6 @@ export function StatisticsScreen() {
             ...statsForCards(groupCards),
         }))
         .sort((first, second) => first.label.localeCompare(second.label));
-    const forgottenCounts = new Map<string, number>();
-    logs.filter((log) => log.rating === "forgot").forEach((log) => forgottenCounts.set(log.wordId, (forgottenCounts.get(log.wordId) ?? 0) + 1));
     const forgottenWords = Array.from(forgottenCounts.entries())
         .flatMap(([wordId, count]) => {
             const card = cardById.get(wordId);
@@ -61,9 +66,8 @@ export function StatisticsScreen() {
         })
         .sort((first, second) => second.count - first.count)
         .slice(0, 6);
-    const reviewedCardIds = new Set(logs.map((log) => log.wordId));
-    const retainedCards = cards.filter((card) => reviewedCardIds.has(card.id) && card.lapses === 0);
-    const retentionRate = reviewedCardIds.size ? Math.round((retainedCards.length / reviewedCardIds.size) * 100) : 0;
+    const retainedCards = cards.filter((card) => byWord.has(card.id) && card.lapses === 0);
+    const retentionRate = byWord.size ? Math.round((retainedCards.length / byWord.size) * 100) : 0;
     const recentStart = new Date(now);
     recentStart.setDate(recentStart.getDate() - 29);
     const recentKnownLogs = logs.filter((log) => log.rating !== "forgot" && new Date(log.reviewedAt).getTime() >= recentStart.getTime());
@@ -89,9 +93,9 @@ export function StatisticsScreen() {
         { label: "Total words", value: cards.length, detail: "Words in your library" },
         { label: "Learned", value: `${Math.round((learnedCount / Math.max(cards.length, 1)) * 100)}%`, detail: `${learnedCount} mastered cards` },
         { label: "Reviews this week", value: weeklyLogs.length, detail: `${dayBuckets.filter((day) => day.goalMet).length} of 7 days met your goal` },
-        { label: "Accuracy", value: `${accuracy}%`, detail: `${knownReviews} remembered · ${logs.length - knownReviews} forgotten` },
+        { label: "Accuracy", value: `${accuracy}%`, detail: `${knownReviews} remembered · ${forgotten} forgotten` },
         { label: "Retention rate", value: `${retentionRate}%`, detail: `${retainedCards.length} cards without a recorded lapse` },
         { label: "Estimated mastery", value: estimatedMastery, detail: unfinishedCount ? `${unfinishedCount} cards still in progress` : "Every card is mastered", compact: true },
     ];
-    return <><div className="stats-grid">{stats.map((stat) => <div className="big-stat" key={stat.label}><small>{stat.label}</small><strong className={stat.compact ? "compact-stat" : undefined}>{stat.value}</strong><span className="stat-detail">{stat.detail}</span></div>)}</div><div className="stats-detail-grid"><section className="surface-panel"><div className="panel-heading"><div><h2>Reviews this week</h2><p className="panel-subtitle">Your practice by day</p></div><span className="mono-label">Last 7 days</span></div><div className="bar-chart">{dayBuckets.map((day, index) => <div className="bar-column" key={day.date.toISOString()}><div className={`bar ${index === 6 ? "today" : ""}`} style={{ height: `${Math.max(day.count ? 12 : 3, (day.count / maxReviews) * 100)}%` }} /><span>{day.date.toLocaleDateString("en-US", { weekday: "short" }).slice(0, 1)}</span></div>)}</div></section><section className="surface-panel stats-explanation"><div className="panel-heading"><div><h2>What this means</h2><p className="panel-subtitle">A quick read of your progress</p></div><BarChart3 size={17} color="var(--sage)" /></div><div className="stat-row"><span className="stat-label"><span className="dot-icon dot-sage" />Due now</span><strong className="stat-value">{queue.length}</strong></div><div className="stat-row"><span className="stat-label"><span className="dot-icon dot-peach" />Current streak</span><strong className="stat-value">{calculateStreak(logs, new Date(today))} days</strong></div><p className="stats-note">Retention counts cards you have reviewed without a recorded lapse. Mastery is estimated from your recent successful-review pace.</p></section></div><WeeklyReview /><div className="stats-breakdown-grid"><section className="surface-panel"><div className="panel-heading"><div><h2>By language</h2><p className="panel-subtitle">Accuracy by source language</p></div><Languages size={17} color="var(--sage)" /></div><PerformanceRows rows={languageStats} /></section><section className="surface-panel"><div className="panel-heading"><div><h2>By folder</h2><p className="panel-subtitle">Accuracy by collection</p></div><FolderOpen size={17} color="var(--sage)" /></div><PerformanceRows rows={folderStats} /></section><section className="surface-panel"><div className="panel-heading"><div><h2>Most forgotten</h2><p className="panel-subtitle">Words that need another pass</p></div><ArrowLeft size={17} color="var(--red)" /></div>{forgottenWords.length ? <div className="stats-table">{forgottenWords.map(({ card, count }) => <div className="performance-row" key={card.id}><div><strong>{card.word}</strong><span>{card.meaning || "Meaning to be added"}</span></div><strong>{count}x</strong></div>)}</div> : <p className="stats-empty">No forgotten reviews yet. Keep going.</p>}</section></div></>;
+    return <><div className="stats-grid">{stats.map((stat) => <div className="big-stat" key={stat.label}><small>{stat.label}</small><strong className={stat.compact ? "compact-stat" : undefined}>{stat.value}</strong><span className="stat-detail">{stat.detail}</span></div>)}</div><div className="stats-detail-grid"><section className="surface-panel"><div className="panel-heading"><div><h2>Reviews this week</h2><p className="panel-subtitle">Your practice by day</p></div><span className="mono-label">Last 7 days</span></div><div className="bar-chart">{dayBuckets.map((day, index) => <div className="bar-column" key={day.date.toISOString()}><div className={`bar ${index === 6 ? "today" : ""}`} style={{ height: `${Math.max(day.count ? 12 : 3, (day.count / maxReviews) * 100)}%` }} /><span>{day.date.toLocaleDateString("en-US", { weekday: "short" }).slice(0, 1)}</span></div>)}</div></section><section className="surface-panel stats-explanation"><div className="panel-heading"><div><h2>What this means</h2><p className="panel-subtitle">A quick read of your progress</p></div><BarChart3 size={17} color="var(--sage)" /></div><div className="stat-row"><span className="stat-label"><span className="dot-icon dot-sage" />Due now</span><strong className="stat-value">{queue.length}</strong></div><div className="stat-row"><span className="stat-label"><span className="dot-icon dot-peach" />Current streak</span><strong className="stat-value">{calculateStreak(logs, new Date(today), archive.days)} days</strong></div><p className="stats-note">Retention counts cards you have reviewed without a recorded lapse. Mastery is estimated from your recent successful-review pace.</p></section></div><WeeklyReview /><div className="stats-breakdown-grid"><section className="surface-panel"><div className="panel-heading"><div><h2>By language</h2><p className="panel-subtitle">Accuracy by source language</p></div><Languages size={17} color="var(--sage)" /></div><PerformanceRows rows={languageStats} /></section><section className="surface-panel"><div className="panel-heading"><div><h2>By folder</h2><p className="panel-subtitle">Accuracy by collection</p></div><FolderOpen size={17} color="var(--sage)" /></div><PerformanceRows rows={folderStats} /></section><section className="surface-panel"><div className="panel-heading"><div><h2>Most forgotten</h2><p className="panel-subtitle">Words that need another pass</p></div><ArrowLeft size={17} color="var(--red)" /></div>{forgottenWords.length ? <div className="stats-table">{forgottenWords.map(({ card, count }) => <div className="performance-row" key={card.id}><div><strong>{card.word}</strong><span>{card.meaning || "Meaning to be added"}</span></div><strong>{count}x</strong></div>)}</div> : <p className="stats-empty">No forgotten reviews yet. Keep going.</p>}</section></div></>;
 }

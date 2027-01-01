@@ -25,7 +25,8 @@ function cardBack(card: WordRecord, now: Date) {
 export async function GET(request: Request) {
     return withKoboSession(request, async (session) => {
         const params = new URL(request.url).searchParams;
-        const [{ cards, logs }, { dailyGoal, timeZone, newCardsPerDay }] = await Promise.all([loadUserData(session.supabase, session.userId, session.workspace.id), loadPreferences(session)]);
+        const { dailyGoal, timeZone, newCardsPerDay } = await loadPreferences(session);
+        const { cards, logs, archive } = await loadUserData(session.supabase, session.userId, session.workspace.id, { timeZone });
         const now = new Date();
         // Same daily new-word limit as the website, counted in the user's time zone.
         const startedToday = countWordsStartedOn(logs, (iso) => dayKey(iso, timeZone), dayKey(now, timeZone));
@@ -33,7 +34,7 @@ export async function GET(request: Request) {
         const queue = buildReviewQueue(cards, "due", "oldest-due", now, allowedNew);
         const newWaiting = limitNewCards(cards.filter((item) => isDue(item, now)), allowedNew).waiting;
         const card = queue[0];
-        const { todayCount, streak } = reviewDays(logs, timeZone, now);
+        const { todayCount, streak } = reviewDays(logs, timeZone, now, archive.days);
         const progress = html`<p><strong>${queue.length} due</strong>${newWaiting ? ` (${newWaiting} new waiting)` : ""} · Today ${todayCount}/${dailyGoal}${todayCount >= dailyGoal ? " · Goal complete" : ""} · ${streak}-day streak</p>`;
 
         let content;
@@ -60,7 +61,7 @@ export async function POST(request: Request) {
             const reps = String(form.get("reps") ?? "");
             const rating = ratings.find(([value]) => value === form.get("rating"))?.[0];
             if (!rating) return redirectTo(request, "/kobo");
-            const { cards } = await loadUserData(session.supabase, session.userId, session.workspace.id);
+            const { cards } = await loadUserData(session.supabase, session.userId, session.workspace.id, { skip: true });
             const card = cards.find((item) => item.id === cardId);
             // A changed rep count means this card was already rated (e.g. a double tap on a slow screen).
             if (!card || String(card.reps) !== reps) return redirectTo(request, "/kobo");

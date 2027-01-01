@@ -17,10 +17,12 @@ Open `http://localhost:3000`. The app requires Supabase configuration and an aut
 
 1. Create a Supabase project.
 2. Copy `.env.example` to `.env.local` and add the project URL and anon key.
-3. Run `supabase/migrations/001_initial_schema.sql` through `supabase/migrations/009_retry_missed_daily_reminders.sql` in numeric order in the Supabase SQL editor. If earlier migrations are already applied, run only the missing migrations.
+3. Run `supabase/migrations/001_initial_schema.sql` through `supabase/migrations/014_cron_run_retention.sql` in numeric order in the Supabase SQL editor. If earlier migrations are already applied, run only the missing migrations. Until migration 013 is installed the app reads full review history to preserve lifetime statistics.
 4. The schema enables RLS for profiles, folders, words, progress, and review logs. Foreign keys cascade progress and logs when a word is deleted, while deleting a folder leaves its words unsorted. Review progress and its history log are saved together by the `save_review` database function.
 
 Create users in Supabase Auth with a password. Any user with an existing Supabase account can sign in; the app uses direct `signInWithPassword` and does not provide a register flow.
+
+Migration 014 schedules `lexicon-loop-prune-cron-history` daily at 03:15 in the pg_cron time zone. Starting with its first scheduled run, it removes run details for all jobs visible to the scheduling role that finished more than 168 hours ago. It leaves running jobs, job definitions and vocabulary review history intact.
 
 The Supabase browser/server helpers and CRUD mapping live in `src/lib/supabase`. With a configured project, the app redirects unauthenticated visitors to `/auth`, loads the selected workspace's folders, words, progress, and review logs, and persists new words, folders, ratings, and workspaces through RLS-protected queries.
 

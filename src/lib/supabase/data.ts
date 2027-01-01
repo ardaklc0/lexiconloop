@@ -1,3 +1,4 @@
+import { emptyArchive, type ReviewArchive } from "@/lib/review-history";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { CefrLevel, Folder, ReviewLog, ReviewRating, SentenceFeedback, WordFamily, WordForms, WordRecord, Workspace } from "@/lib/types";
 
@@ -82,13 +83,55 @@ export async function fetchAllRows<T>(readPage: (from: number, to: number) => Pr
     return options.key ? Array.from(new Map(rows.map((row) => [options.key!(row), row])).values()) : rows;
 }
 
-export async function loadUserData(client: SupabaseClient, userId: string, workspaceId: string) {
+export async function loadReviewLogs(client: SupabaseClient, userId: string, workspaceId: string,
+    filter: { since?: string; before?: string; wordId?: string }) {
+    const rows = await fetchAllRows<ReviewLogRow>((from, to) => {
+        const query = client.from("review_logs").select("id, word_id, rating, reviewed_at, previous_state")
+            .eq("user_id", userId).eq("workspace_id", workspaceId);
+        if (filter.wordId) query.eq("word_id", filter.wordId);
+        if (filter.since) query.gte("reviewed_at", filter.since);
+        if (filter.before) query.lt("reviewed_at", filter.before);
+        return query.order("reviewed_at", { ascending: false }).order("id").range(from, to);
+    }, { key: (row) => row.id });
+    return rows.map((log): ReviewLog => ({
+        id: log.id, wordId: log.word_id, rating: log.rating, reviewedAt: log.reviewed_at,
+        previousState: log.previous_state ?? undefined,
+    }));
+}
+
+type HistoryOptions = { timeZone?: string; wordId?: string; skip?: boolean };
+
+async function loadHistory(client: SupabaseClient, userId: string, workspaceId: string, options: HistoryOptions) {
+    if (options.skip) return { logs: [], archive: emptyArchive };
+    if (options.wordId) return { logs: await loadReviewLogs(client, userId, workspaceId, { wordId: options.wordId }), archive: emptyArchive };
+
+    const cutoff = new Date();
+    cutoff.setDate(cutoff.getDate() - 29);
+    cutoff.setHours(0, 0, 0, 0);
+    const before = cutoff.toISOString();
+    const [logs, { data, error }] = await Promise.all([
+        loadReviewLogs(client, userId, workspaceId, { since: before }),
+        client.rpc("review_history_summary", {
+            p_workspace_id: workspaceId, p_before: before,
+            p_timezone: options.timeZone ?? Intl.DateTimeFormat().resolvedOptions().timeZone,
+        }),
+    ]);
+    // During a rolling deployment, never present a 30-day slice as lifetime stats.
+    if (error || !Array.isArray(data?.words) || !Array.isArray(data?.days)) {
+        const older = await loadReviewLogs(client, userId, workspaceId, { before });
+        return { logs: logs.concat(older), archive: emptyArchive };
+    }
+    const archive: ReviewArchive = { before, days: data.days, words: data.words };
+    return { logs, archive };
+}
+
+export async function loadUserData(client: SupabaseClient, userId: string, workspaceId: string, options: HistoryOptions = {}) {
     const wordColumns = "id, folder_id, word, meaning, example_sentence, source_language, target_language, cefr_level, notes, forms, word_family, cloze_sentences, created_at";
-    const [folderRows, wordRows, progressRows, logRows] = await Promise.all([
+    const [folderRows, wordRows, progressRows, history] = await Promise.all([
         fetchAllRows<FolderRow>((from, to) => client.from("folders").select("id, name, description, color").eq("user_id", userId).eq("workspace_id", workspaceId).order("created_at").order("id").range(from, to)),
         fetchAllRows<WordRow>((from, to) => client.from("words").select(wordColumns).eq("user_id", userId).eq("workspace_id", workspaceId).order("created_at", { ascending: false }).order("id").range(from, to), { key: (row) => row.id }),
         fetchAllRows<ProgressRow>((from, to) => client.from("word_progress").select("word_id, state, stability, difficulty, due_at, last_review_at, reps, lapses").eq("user_id", userId).eq("workspace_id", workspaceId).order("word_id").range(from, to), { key: (row) => row.word_id }),
-        fetchAllRows<ReviewLogRow>((from, to) => client.from("review_logs").select("id, word_id, rating, reviewed_at, previous_state").eq("user_id", userId).eq("workspace_id", workspaceId).order("reviewed_at", { ascending: false }).order("id").range(from, to), { key: (row) => row.id }),
+        loadHistory(client, userId, workspaceId, options),
     ]);
     const progressByWord = new Map(progressRows.map((progress) => [progress.word_id, progress]));
 
@@ -125,15 +168,7 @@ export async function loadUserData(client: SupabaseClient, userId: string, works
         };
     });
 
-    const logs: ReviewLog[] = logRows.map((log) => ({
-        id: log.id,
-        wordId: log.word_id,
-        rating: log.rating,
-        reviewedAt: log.reviewed_at,
-        previousState: log.previous_state ?? undefined,
-    }));
-
-    return { folders, cards, logs };
+    return { folders, cards, ...history };
 }
 
 export async function insertWord(

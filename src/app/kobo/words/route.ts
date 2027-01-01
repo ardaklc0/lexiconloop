@@ -10,7 +10,7 @@ export async function GET(request: Request) {
     return withKoboSession(request, async (session) => {
         const params = new URL(request.url).searchParams;
         const search = params.get("q")?.trim() ?? "";
-        const { cards, folders } = await loadUserData(session.supabase, session.userId, session.workspace.id);
+        const { cards, folders } = await loadUserData(session.supabase, session.userId, session.workspace.id, { skip: true });
         const now = new Date();
         const dayStart = new Date(now);
         dayStart.setHours(0, 0, 0, 0);

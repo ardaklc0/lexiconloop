@@ -1,20 +1,18 @@
 import type { ReviewLog } from "@/lib/types";
 
-export const calculateStreak = (logs: ReviewLog[], now = new Date()) => {
+export const calculateStreak = (logs: ReviewLog[], now = new Date(), olderDays: string[] = []) => {
     const reviewedDays = new Set(logs.map((log) => {
         const date = new Date(log.reviewedAt);
         return new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime();
     }));
+    for (const day of olderDays) reviewedDays.add(new Date(`${day}T00:00:00`).getTime());
     const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-    const todayKey = today.getTime();
-    const yesterdayKey = new Date(today.getTime() - 86_400_000).getTime();
-    if (!reviewedDays.has(todayKey) && !reviewedDays.has(yesterdayKey)) return 0;
-
+    const cursor = new Date(today);
+    if (!reviewedDays.has(cursor.getTime())) cursor.setDate(cursor.getDate() - 1);
     let streak = 0;
-    let cursor = reviewedDays.has(todayKey) ? today : new Date(today.getTime() - 86_400_000);
     while (reviewedDays.has(cursor.getTime())) {
         streak += 1;
-        cursor = new Date(cursor.getTime() - 86_400_000);
+        cursor.setDate(cursor.getDate() - 1);
     }
     return streak;
 };

@@ -10,7 +10,7 @@ const ratingLabels: Record<ReviewRating, string> = { forgot: "Forgot", hard: "Ha
 
 export async function GET(request: Request, { params }: { params: { id: string } }) {
     return withKoboSession(request, async (session) => {
-        const [{ cards, folders, logs }, { timeZone }] = await Promise.all([loadUserData(session.supabase, session.userId, session.workspace.id), loadPreferences(session)]);
+        const [{ cards, folders, logs }, { timeZone }] = await Promise.all([loadUserData(session.supabase, session.userId, session.workspace.id, { wordId: params.id }), loadPreferences(session)]);
         const card = cards.find((item) => item.id === params.id);
         if (!card) {
             return koboPage({ title: "Word", section: "words", status: 404, body: html`<h1>Word not found</h1><p>This word is no longer available.</p><a class="button" href="/kobo/words">Back to words</a>` });

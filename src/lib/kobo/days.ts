@@ -27,16 +27,17 @@ const shiftDay = (key: string, days: number) => {
     return date.toISOString().slice(0, 10);
 };
 
-export function reviewDays(logs: ReviewLog[], timeZone: string, now = new Date()) {
+export function reviewDays(logs: ReviewLog[], timeZone: string, now = new Date(), olderDays: string[] = []) {
     const countsByDay = new Map<string, number>();
     logs.forEach((log) => {
         const key = dayKey(log.reviewedAt, timeZone);
         countsByDay.set(key, (countsByDay.get(key) ?? 0) + 1);
     });
+    const activeDays = new Set([...olderDays, ...countsByDay.keys()]);
     const today = dayKey(now, timeZone);
-    let cursor = countsByDay.has(today) ? today : shiftDay(today, -1);
+    let cursor = activeDays.has(today) ? today : shiftDay(today, -1);
     let streak = 0;
-    while (countsByDay.has(cursor)) {
+    while (activeDays.has(cursor)) {
         streak += 1;
         cursor = shiftDay(cursor, -1);
     }

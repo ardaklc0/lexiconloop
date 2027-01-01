@@ -1,3 +1,4 @@
+import { emptyArchive, type ReviewArchive } from "@/lib/review-history";
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type Dispatch, type ReactNode, type SetStateAction } from "react";
 import { createSupabaseBrowserClient } from "@/lib/supabase/client";
 import { deleteWorkspace, insertWorkspace, loadUserData, loadWorkspaces } from "@/lib/supabase/data";
@@ -12,6 +13,7 @@ type AppData = {
     folders: Folder[];
     setFolders: Dispatch<SetStateAction<Folder[]>>;
     logs: ReviewLog[];
+    archive: ReviewArchive;
     setLogs: Dispatch<SetStateAction<ReviewLog[]>>;
     isInitialDataLoading: boolean;
     initialDataError: string;
@@ -51,6 +53,7 @@ export function useAppData() {
 export function AppDataProvider({ children }: { children: ReactNode }) {
     const [cards, setCards] = useState<WordRecord[]>([]);
     const [folders, setFolders] = useState<Folder[]>([]);
+    const [archive, setArchive] = useState(emptyArchive);
     const [logs, setLogs] = useState<ReviewLog[]>([]);
     const [isInitialDataLoading, setIsInitialDataLoading] = useState(true);
     const [initialDataError, setInitialDataError] = useState("");
@@ -114,6 +117,7 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
                     setCards(remoteData.cards);
                     setFolders(remoteData.folders);
                     setLogs(remoteData.logs);
+                    setArchive(remoteData.archive);
                     if (reminderSettingsError) {
                         setReminderStatus("Apply Supabase migration 007 to enable scheduled push reminders.");
                     } else if (reminderSettings) {
@@ -168,6 +172,7 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
             setCards(remoteData.cards);
             setFolders(remoteData.folders);
             setLogs(remoteData.logs);
+            setArchive(remoteData.archive);
             setSyncStatus("Synced");
         } catch (error) {
             setSyncStatus(error instanceof Error ? error.message : "Workspace could not be loaded.");
@@ -188,6 +193,7 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
             setCards(remoteData.cards);
             setFolders(remoteData.folders);
             setLogs(remoteData.logs);
+            setArchive(remoteData.archive);
             setSyncStatus("Workspace created");
         } catch (error) {
             setSyncStatus(error instanceof Error ? error.message : "Workspace could not be created.");
@@ -212,6 +218,7 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
             setCards(remoteData.cards);
             setFolders(remoteData.folders);
             setLogs(remoteData.logs);
+            setArchive(remoteData.archive);
             setSyncStatus("Workspace deleted");
         } catch (error) {
             setSyncStatus(error instanceof Error ? error.message : "Workspace could not be deleted.");
@@ -225,12 +232,12 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
     }, [getCloudContext]);
 
     const value = useMemo<AppData>(() => ({
-        cards, setCards, folders, setFolders, logs, setLogs,
+        cards, setCards, folders, setFolders, logs, setLogs, archive,
         isInitialDataLoading, initialDataError, cloudMode, syncStatus, setSyncStatus,
         workspace, workspaceId, workspaces, switchWorkspace, addWorkspace, removeCurrentWorkspace, signOut,
         getCloudContext, getSession,
         dailyGoal, setDailyGoal, newCardsPerDay, setNewCardsPerDay, dailyReminderEnabled, setDailyReminderEnabled, dailyReminderTime, setDailyReminderTime, reminderStatus, setReminderStatus,
-    }), [addWorkspace, cards, cloudMode, dailyGoal, newCardsPerDay, dailyReminderEnabled, dailyReminderTime, folders, getCloudContext, getSession, initialDataError, isInitialDataLoading, logs, reminderStatus, removeCurrentWorkspace, signOut, switchWorkspace, syncStatus, workspace, workspaceId, workspaces]);
+    }), [addWorkspace, archive, cards, cloudMode, dailyGoal, newCardsPerDay, dailyReminderEnabled, dailyReminderTime, folders, getCloudContext, getSession, initialDataError, isInitialDataLoading, logs, reminderStatus, removeCurrentWorkspace, signOut, switchWorkspace, syncStatus, workspace, workspaceId, workspaces]);
 
     return <AppDataContext.Provider value={value}>{children}</AppDataContext.Provider>;
 }
