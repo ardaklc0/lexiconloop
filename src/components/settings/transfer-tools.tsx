@@ -1,5 +1,5 @@
 import { useWordDetails } from "@/hooks/use-word-details";
-import { useRef } from "react";
+import { useRef, useState } from "react";
 import { Download, Upload } from "lucide-react";
 import { useAppData } from "@/context/app-data-context";
 import { screenState, useScreenState } from "@/hooks/use-screen-state";
@@ -14,13 +14,21 @@ const statusState = screenState("settings.transfer-status", "");
 
 export function TransferTools() {
     const { cards, setCards, folders, getCloudContext } = useAppData();
-    const notes = useWordDetails(cards, "notes");
+    const [folderId, setFolderId] = useState("all");
+    const folder = folders.find((item) => sameId(item.id, folderId));
+    const exportCards = folderId === "all" ? cards : cards.filter((card) =>
+        folderId === "unsorted" ? !card.folderId : sameId(card.folderId, folder?.id)
+    );
+    const notes = useWordDetails(exportCards, "notes");
     const [transferBusy, setTransferBusy] = useScreenState(busyState);
     const [transferStatus, setTransferStatus] = useScreenState(statusState);
     const importFileRef = useRef<HTMLInputElement>(null);
 
+    const exportDisabled = notes.loading || transferBusy || !exportCards.length;
+
     function exportVocabulary(format: "csv" | "json" | "anki") {
-        const entries: VocabularyEntry[] = cards.map((card) => ({
+        if (exportDisabled) return;
+        const entries: VocabularyEntry[] = exportCards.map((card) => ({
             word: card.word,
             meaning: card.meaning,
             exampleSentence: card.exampleSentence,
@@ -36,7 +44,9 @@ export function TransferTools() {
         const url = URL.createObjectURL(file);
         const link = document.createElement("a");
         link.href = url;
-        link.download = `lexicon-loop-vocabulary.${extension}`;
+        const name = folderId === "all" ? "vocabulary" : folder?.name ?? "unsorted";
+        const safeName = name.trim().replace(/[^\p{L}\p{N}._-]+/gu, "-").slice(0, 60);
+        link.download = `lexicon-loop-${safeName || "folder"}.${extension}`;
         link.click();
         URL.revokeObjectURL(url);
     }
@@ -122,5 +132,17 @@ export function TransferTools() {
         }
     }
 
-    return <section className="surface-panel"><div className="panel-heading"><div><h2>Vocabulary backup</h2><p className="panel-subtitle">Move your words between Lexicon Loop and other study tools.</p></div><Download size={17} color="var(--sage)" /></div><div className="settings-list"><div className="setting-row"><div className="setting-copy"><strong>Import vocabulary</strong><span>CSV, JSON, or Anki tab-separated text.</span></div><div className="setting-control"><input ref={importFileRef} type="file" accept=".csv,.json,.txt,.tsv,text/csv,application/json,text/plain" hidden onChange={(event) => void importVocabulary(event)} /><button className="ghost-button" disabled={transferBusy} onClick={() => importFileRef.current?.click()}><Upload size={14} />{transferBusy ? "Importing..." : "Choose file"}</button></div></div><div className="setting-row"><div className="setting-copy"><strong>Export CSV</strong><span>Spreadsheet-friendly, with folder and language details.</span></div><button className="ghost-button" disabled={notes.loading || transferBusy} onClick={() => exportVocabulary("csv")}><Download size={14} /> CSV</button></div><div className="setting-row"><div className="setting-copy"><strong>Export JSON</strong><span>Keep a structured backup of your vocabulary.</span></div><button className="ghost-button" disabled={notes.loading || transferBusy} onClick={() => exportVocabulary("json")}><Download size={14} /> JSON</button></div><div className="setting-row"><div className="setting-copy"><strong>Export Anki</strong><span>Tab-separated front, back, and example fields.</span></div><button className="ghost-button" disabled={notes.loading || transferBusy} onClick={() => exportVocabulary("anki")}><Download size={14} /> TXT</button></div></div>{notes.failed && <button className="ghost-button" onClick={notes.retry}>Retry loading notes for export</button>}{transferStatus && <div className="form-note" role="status" aria-live="polite">{transferStatus}</div>}</section>;
+    return <section className="surface-panel"><div className="panel-heading"><div><h2>Vocabulary backup</h2><p className="panel-subtitle">Move your words between Lexicon Loop and other study tools.</p></div><Download size={17} color="var(--sage)" /></div><div className="settings-list"><div className="setting-row"><div className="setting-copy"><strong>Import vocabulary</strong><span>CSV, JSON, or Anki tab-separated text.</span></div><div className="setting-control"><input ref={importFileRef} type="file" accept=".csv,.json,.txt,.tsv,text/csv,application/json,text/plain" hidden onChange={(event) => void importVocabulary(event)} /><button className="ghost-button" disabled={transferBusy} onClick={() => importFileRef.current?.click()}><Upload size={14} />{transferBusy ? "Importing..." : "Choose file"}</button></div></div>
+        <div className="setting-row">
+            <label className="setting-copy" htmlFor="export-folder">
+                <strong>Export folder</strong>
+                <span aria-live="polite">{exportCards.length} {exportCards.length === 1 ? "word" : "words"}</span>
+            </label>
+            <select id="export-folder" style={{ maxWidth: "60%" }} value={folderId} onChange={(event) => setFolderId(event.target.value)}>
+                <option value="all">All words</option>
+                <option value="unsorted">Unsorted</option>
+                {folders.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
+            </select>
+        </div>
+        <div className="setting-row"><div className="setting-copy"><strong>Export CSV</strong><span>Spreadsheet-friendly, with folder and language details.</span></div><button className="ghost-button" disabled={exportDisabled} onClick={() => exportVocabulary("csv")}><Download size={14} /> CSV</button></div><div className="setting-row"><div className="setting-copy"><strong>Export JSON</strong><span>Keep a structured backup of your vocabulary.</span></div><button className="ghost-button" disabled={exportDisabled} onClick={() => exportVocabulary("json")}><Download size={14} /> JSON</button></div><div className="setting-row"><div className="setting-copy"><strong>Export Anki</strong><span>Tab-separated front, back, and example fields.</span></div><button className="ghost-button" disabled={exportDisabled} onClick={() => exportVocabulary("anki")}><Download size={14} /> TXT</button></div></div>{notes.failed && <button className="ghost-button" onClick={notes.retry}>Retry loading notes for export</button>}{transferStatus && <div className="form-note" role="status" aria-live="polite">{transferStatus}</div>}</section>;
 }
