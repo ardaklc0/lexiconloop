@@ -28,7 +28,7 @@ export function AddWordScreen() {
             if (!previous) return;
             const formsOutdated = previous.word !== form.word.trim() || previous.meaning !== form.meaning.trim()
                 || previous.sourceLanguage !== form.sourceLanguage;
-            const updated = { ...previous, forms: formsOutdated ? undefined : previous.forms, wordFamily: formsOutdated ? undefined : previous.wordFamily, clozeSentences: formsOutdated ? undefined : previous.clozeSentences, word: form.word.trim(), meaning: form.meaning.trim(), exampleSentence: form.exampleSentence.trim() || undefined, folderId: form.folderId, sourceLanguage: form.sourceLanguage, targetLanguage: form.targetLanguage, cefrLevel: form.cefrLevel || undefined, notes: form.notes.trim() || undefined };
+            const updated = { ...previous, ...(formsOutdated ? { practicePending: false, familyPending: false } : {}), forms: formsOutdated ? undefined : previous.forms, wordFamily: formsOutdated ? undefined : previous.wordFamily, clozeSentences: formsOutdated ? undefined : previous.clozeSentences, word: form.word.trim(), meaning: form.meaning.trim(), exampleSentence: form.exampleSentence.trim() || undefined, folderId: form.folderId, sourceLanguage: form.sourceLanguage, targetLanguage: form.targetLanguage, cefrLevel: form.cefrLevel || undefined, notes: form.notes.trim() || undefined };
             setCards((items) => items.map((card) => card.id === editingWordId ? updated : card));
             navigate(returnView);
             if (cloud) {

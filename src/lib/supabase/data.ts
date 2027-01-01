@@ -1,6 +1,6 @@
 import { emptyArchive, type ReviewArchive } from "@/lib/review-history";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import type { CefrLevel, Folder, ReviewLog, ReviewRating, SentenceFeedback, WordFamily, WordForms, WordRecord, Workspace } from "@/lib/types";
+import type { CefrLevel, Folder, ReviewLog, ReviewRating, SentenceFeedback, WordFamily, WordForms, WordRecord, WordType, Workspace } from "@/lib/types";
 
 type WorkspaceRow = Workspace;
 
@@ -20,10 +20,9 @@ type WordRow = {
     source_language: string;
     target_language: string;
     cefr_level: CefrLevel | null;
+    part_of_speech: WordType | null;
+    article: string | null;
     notes: string | null;
-    forms: WordForms | null;
-    word_family: WordFamily | null;
-    cloze_sentences: string[] | null;
     created_at: string;
 };
 
@@ -125,8 +124,10 @@ async function loadHistory(client: SupabaseClient, userId: string, workspaceId: 
     return { logs, archive };
 }
 
-export async function loadUserData(client: SupabaseClient, userId: string, workspaceId: string, options: HistoryOptions = {}) {
-    const wordColumns = "id, folder_id, word, meaning, example_sentence, source_language, target_language, cefr_level, notes, forms, word_family, cloze_sentences, created_at";
+export async function loadUserData(client: SupabaseClient, userId: string, workspaceId: string, options: HistoryOptions & { includeNotes?: boolean } = {}) {
+    const includeNotes = options.includeNotes || Boolean(options.wordId);
+    const wordColumns = "id,folder_id,word,meaning,example_sentence,source_language,target_language,cefr_level,created_at,"
+        + "part_of_speech:forms->>partOfSpeech,article:forms->>article" + (includeNotes ? ",notes" : "");
     const [folderRows, wordRows, progressRows, history] = await Promise.all([
         fetchAllRows<FolderRow>((from, to) => client.from("folders").select("id, name, description, color").eq("user_id", userId).eq("workspace_id", workspaceId).order("created_at").order("id").range(from, to)),
         fetchAllRows<WordRow>((from, to) => client.from("words").select(wordColumns).eq("user_id", userId).eq("workspace_id", workspaceId).order("created_at", { ascending: false }).order("id").range(from, to), { key: (row) => row.id }),
@@ -154,9 +155,10 @@ export async function loadUserData(client: SupabaseClient, userId: string, works
             targetLanguage: word.target_language,
             cefrLevel: word.cefr_level ?? undefined,
             notes: word.notes ?? undefined,
-            forms: word.forms ?? undefined,
-            wordFamily: word.word_family ?? undefined,
-            clozeSentences: word.cloze_sentences ?? undefined,
+            notesPending: !includeNotes,
+            practicePending: true,
+            familyPending: true,
+            forms: word.part_of_speech ? { partOfSpeech: word.part_of_speech, article: word.article ?? undefined } : undefined,
             createdAt: word.created_at,
             state: progress?.state ?? "new",
             stability: progress?.stability ?? 0.25,
@@ -177,19 +179,22 @@ export async function insertWord(
     workspaceId: string,
     input: Pick<WordRecord, "word" | "meaning" | "exampleSentence" | "folderId" | "sourceLanguage" | "targetLanguage" | "cefrLevel" | "notes">,
 ) {
+    const fields = {
+        folder_id: input.folderId || null, word: input.word, meaning: input.meaning,
+        example_sentence: input.exampleSentence ?? null, source_language: input.sourceLanguage,
+        target_language: input.targetLanguage, cefr_level: input.cefrLevel ?? null, notes: input.notes ?? null,
+    };
+    const result = await client.rpc("create_vocabulary_word", { p_workspace_id: workspaceId, p_word: fields }).single<{ id: string; created_at: string }>();
+    if (result.data) return { id: result.data.id, createdAt: result.data.created_at };
+    // Only a missing function is safe to retry via the pre-015 path. Never replay a timed-out insert.
+    if (result.error?.code !== "PGRST202") throw new Error(result.error?.message ?? "Word could not be created.");
+
     const { data: wordData, error: wordError } = await client
         .from("words")
         .insert({
             user_id: userId,
             workspace_id: workspaceId,
-            folder_id: input.folderId || null,
-            word: input.word,
-            meaning: input.meaning,
-            example_sentence: input.exampleSentence ?? null,
-            source_language: input.sourceLanguage,
-            target_language: input.targetLanguage,
-            cefr_level: input.cefrLevel ?? null,
-            notes: input.notes ?? null,
+            ...fields,
         })
         .select("id, created_at")
         .single();
@@ -299,6 +304,26 @@ export async function updateFolder(client: SupabaseClient, userId: string, works
 export async function deleteFolder(client: SupabaseClient, userId: string, workspaceId: string, folderId: string) {
     const { error } = await client.from("folders").delete().eq("id", folderId).eq("user_id", userId).eq("workspace_id", workspaceId);
     if (error) throw new Error(error.message);
+}
+
+export async function saveWordTypes(client: SupabaseClient, userId: string, workspaceId: string,
+    entries: { card: WordRecord; label: WordType }[]) {
+    const { data, error } = await client.rpc("save_word_types", {
+        p_workspace_id: workspaceId,
+        p_entries: entries.map(({ card, label }) => ({
+            id: card.id, word: card.word, meaning: card.meaning, source_language: card.sourceLanguage, label,
+        })),
+    });
+    if (error?.code === "PGRST202") {
+        const writes = await Promise.allSettled(entries.map(({ card, label }) =>
+            saveWordForms(client, userId, workspaceId, card, { partOfSpeech: label, typeOnly: true })));
+        return new Set(entries.filter((_, i) => {
+            const write = writes[i];
+            return write.status === "fulfilled" && write.value;
+        }).map(({ card }) => card.id));
+    }
+    if (error) throw new Error(error.message);
+    return new Set((data as { id: string }[]).map((row) => row.id));
 }
 
 export async function saveWordForms(client: SupabaseClient, userId: string, workspaceId: string, card: WordRecord, forms: WordForms) {

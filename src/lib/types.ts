@@ -64,6 +64,10 @@ export type WordRecord = {
     targetLanguage: string;
     cefrLevel?: CefrLevel;
     notes?: string;
+    // Missing data on a summary row must not be mistaken for an empty value.
+    practicePending?: boolean;
+    notesPending?: boolean;
+    familyPending?: boolean;
     forms?: WordForms;
     wordFamily?: WordFamily;
     clozeSentences?: string[];

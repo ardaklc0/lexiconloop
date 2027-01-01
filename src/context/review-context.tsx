@@ -89,11 +89,21 @@ export function ReviewProvider({ children, selectedIds }: { children: ReactNode;
     );
     // A set is a single pass, independent of due dates. Failed saves remove the entry and restore the card.
     const reviewedEntries = selectedIds ? reviewSession?.entries : undefined;
+    // Loading details must not reshuffle the current card in a random review.
+    const cardIds = filters.sort === "random" ? cards.map((card) => card.id).join(",") : "";
+    const randomOrder = useMemo(() => {
+        if (filters.sort !== "random") return null;
+        const lastId = reviewSession?.entries.at(-1)?.wordId;
+        return new Map(cardIds.split(",").map((id) => [id, id === lastId ? 1 : Math.random()]));
+    }, [cardIds, filters.sort, reviewSession]);
     const queue = useMemo(() => {
-        if (!selectedIds) return buildReviewQueue(reviewCards, filters.dueMode, filters.sort, new Date(latestPassedDueTime), allowedNew);
+        if (!selectedIds) {
+            const ordered = buildReviewQueue(reviewCards, filters.dueMode, randomOrder ? "oldest-due" : filters.sort, new Date(latestPassedDueTime), allowedNew);
+            return randomOrder ? ordered.sort((a, b) => randomOrder.get(a.id)! - randomOrder.get(b.id)!) : ordered;
+        }
         const reviewed = new Set(reviewedEntries?.map((entry) => entry.wordId));
         return reviewCards.filter((card) => !reviewed.has(card.id));
-    }, [allowedNew, filters.dueMode, filters.sort, latestPassedDueTime, reviewCards, reviewedEntries, selectedIds]);
+    }, [allowedNew, filters.dueMode, filters.sort, latestPassedDueTime, randomOrder, reviewCards, reviewedEntries, selectedIds]);
     const currentCard = queue[0];
 
     // Cards never seen before (or without a meaning) are always shown the classic way.
@@ -111,7 +121,7 @@ export function ReviewProvider({ children, selectedIds }: { children: ReactNode;
     // each word at most once per page load, so a failing request never loops.
     const enrichmentTried = useRef(new Set<string>());
     const enrichmentRunning = useRef(false);
-    const upcomingMissingForms = queue.slice(0, 3).find((card) => (!card.forms || card.forms.typeOnly)
+    const upcomingMissingForms = queue.slice(0, 3).find((card) => !card.practicePending && (!card.forms || card.forms.typeOnly)
         && hasGrammarForms(card.sourceLanguage) && !enrichmentTried.current.has(card.id));
     useEffect(() => {
         const target = upcomingMissingForms;
@@ -137,7 +147,7 @@ export function ReviewProvider({ children, selectedIds }: { children: ReactNode;
     // Waits for the grammar forms first (they list the inflected spellings), runs one word at a time, once per page load.
     const clozeTried = useRef(new Set<string>());
     const clozeRunning = useRef(false);
-    const upcomingNeedingCloze = queue.slice(0, 3).find((card) => card.reps > 0 && card.meaning.trim() && !card.clozeSentences
+    const upcomingNeedingCloze = queue.slice(0, 3).find((card) => !card.practicePending && card.reps > 0 && card.meaning.trim() && !card.clozeSentences
         && ((card.forms && !card.forms.typeOnly) || !hasGrammarForms(card.sourceLanguage)) && !clozeTried.current.has(card.id) && !buildCloze(card));
     useEffect(() => {
         const target = upcomingNeedingCloze;

@@ -1,3 +1,4 @@
+import { loadDetails, mergeDetails } from "@/lib/supabase/word-details";
 import { useMemo } from "react";
 import { useAppData } from "@/context/app-data-context";
 import { screenState, useScreenState } from "@/hooks/use-screen-state";
@@ -74,14 +75,17 @@ export function useQuiz(mode: "review" | "selection" | "set-practice" = "review"
         try {
             const focusCount = options.focusWords?.length ?? 0;
             const limit = Math.min(50, Math.floor(options.questionCount ?? quizCount));
-            const quizPool = focusCount ? sourceCards.slice(0, 100)
+            const pool = focusCount ? sourceCards.slice(0, 100)
                 : pickQuizCards(workspaceId, sourceCards, options.cards ? "random" : quizSource, limit);
+            const cloud = getCloudContext();
+            const details = cloud ? await loadDetails(cloud, pool, "practice") : null;
+            const quizPool = pool.map((card) => mergeDetails(card, details?.get(card.id)));
+            if (details?.size) setCards((previous) => previous.map((card) => mergeDetails(card, details.get(card.id))));
             const questionCount = focusCount ? Math.min(limit, focusCount) : quizPool.length;
 
             // Part of the quiz needs no AI: grammar questions from stored forms and earlier corrected sentences.
             let localQuestions: QuizQuestion[] = [];
             if (!focusCount) {
-                const cloud = getCloudContext();
                 const errored = cloud ? await loadErroredSentences(cloud.client, cloud.userId, cloud.workspaceId).catch(() => []) : [];
                 localQuestions = buildLocalQuestions(quizPool, errored, Math.round(questionCount * LOCAL_SHARE));
             }

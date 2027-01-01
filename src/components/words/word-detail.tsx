@@ -1,3 +1,4 @@
+import { useWordDetails } from "@/hooks/use-word-details";
 import { useEffect, useState } from "react";
 import { loadReviewLogs } from "@/lib/supabase/data";
 import type { ReviewLog } from "@/lib/types";
@@ -21,6 +22,7 @@ export function WordDetail() {
     const [detailReturnView] = useScreenState(detailReturnViewState);
     const goBack = () => { setSelectedWordId(null); navigate(detailReturnView); };
     const card = cards.find((item) => item.id === selectedWordId);
+    const details = useWordDetails(card ? [card] : [], "detail");
     const older = archive.words.find((entry) => entry.wordId === selectedWordId);
     const before = archive.before;
     const [history, setHistory] = useState<{ entry: typeof older; rows?: ReviewLog[] }>();
@@ -36,6 +38,10 @@ export function WordDetail() {
     if (!card) {
         return <section className="surface-panel"><p className="stats-empty">This word is no longer available.</p><button className="ghost-button" onClick={goBack}>Back</button></section>;
     }
+    if (details.loading) return <section className="surface-panel">
+        <button className="ghost-button" onClick={goBack}><ArrowLeft size={14} /> Back</button>
+        {details.failed ? <button className="ghost-button" onClick={details.retry}>Retry loading details</button> : <p role="status">Loading details…</p>}
+    </section>;
     const recent = logs.filter((log) => log.wordId === card.id).sort((first, second) => new Date(second.reviewedAt).getTime() - new Date(first.reviewedAt).getTime());
     const total = recent.length + (older?.total ?? 0);
     const forgotten = recent.filter((log) => log.rating === "forgot").length + (older?.forgotten ?? 0);

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { useAppData, type CloudContext } from "@/context/app-data-context";
-import { saveWordForms } from "@/lib/supabase/data";
+import { saveWordTypes } from "@/lib/supabase/data";
 import { requestWordTypes } from "@/lib/api-client";
 import { hasGrammarForms } from "@/lib/grammar-languages";
 import type { WordRecord, WordType } from "@/lib/types";
@@ -23,17 +23,18 @@ async function classifyAndSave(cards: WordRecord[], cloud: CloudContext, setCard
             if (type) pendingWrites.set(keyFor(card), type);
         });
     }
+    const entries = cards.flatMap((card) => {
+        const label = pendingWrites.get(keyFor(card));
+        return label ? [{ card, label }] : [];
+    });
+    if (!entries.length) return;
+    const written = await saveWordTypes(cloud.client, cloud.userId, cloud.workspaceId, entries);
     const saved = new Map<string, WordType>();
-    await Promise.allSettled(cards.map(async (card) => {
-        const key = keyFor(card);
-        const partOfSpeech = pendingWrites.get(key);
-        if (!partOfSpeech) return;
-        const written = await saveWordForms(cloud.client, cloud.userId, cloud.workspaceId, card, { partOfSpeech, typeOnly: true });
-        if (written) {
-            saved.set(key, partOfSpeech);
-            justSaved.set(card, partOfSpeech);
-        }
-    }));
+    for (const { card, label } of entries) {
+        if (!written.has(card.id)) continue;
+        saved.set(keyFor(card), label);
+        justSaved.set(card, label);
+    }
     if (!saved.size) return;
     setCards((previous) => previous.map((card) => {
         const partOfSpeech = saved.get(keyFor(card));
@@ -58,7 +59,7 @@ export function useReviewWordType(card: WordRecord) {
     const { getCloudContext, setCards } = useAppData();
     useEffect(() => {
         // Review already requests full grammar (including the type) for supported languages.
-        if (card.forms || hasGrammarForms(card.sourceLanguage)) return;
+        if (card.practicePending || card.forms || hasGrammarForms(card.sourceLanguage)) return;
         const cloud = getCloudContext();
         if (cloud) void loadTypes([card], cloud, setCards);
     }, [card, getCloudContext, setCards]);

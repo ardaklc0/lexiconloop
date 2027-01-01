@@ -1,3 +1,4 @@
+import { useWordDetails } from "@/hooks/use-word-details";
 import { useMemo, useState } from "react";
 import dynamic from "next/dynamic";
 import { useQuiz } from "@/components/quiz/use-quiz";
@@ -24,8 +25,11 @@ const filtersOpenState = screenState("words.filters-open", false);
 
 export function WordsScreen() {
     const [selectedWordId] = useScreenState(selectedWordIdState);
-    const { workspaceId } = useAppData();
+    const { workspaceId, cards } = useAppData();
+    const notes = useWordDetails(selectedWordId ? [] : cards, "notes");
     if (selectedWordId) return <WordDetail />;
+    if (notes.failed) return <button className="ghost-button" onClick={notes.retry}>Retry loading notes</button>;
+    if (notes.loading) return <p role="status">Loading vocabulary…</p>;
     return <WordList key={workspaceId} />;
 }
 
