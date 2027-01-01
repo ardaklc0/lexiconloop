@@ -111,17 +111,20 @@ export function ReviewProvider({ children, selectedIds }: { children: ReactNode;
     // each word at most once per page load, so a failing request never loops.
     const enrichmentTried = useRef(new Set<string>());
     const enrichmentRunning = useRef(false);
-    const upcomingMissingForms = queue.slice(0, 3).find((card) => !card.forms && hasGrammarForms(card.sourceLanguage) && !enrichmentTried.current.has(card.id));
+    const upcomingMissingForms = queue.slice(0, 3).find((card) => (!card.forms || card.forms.typeOnly)
+        && hasGrammarForms(card.sourceLanguage) && !enrichmentTried.current.has(card.id));
     useEffect(() => {
         const target = upcomingMissingForms;
         if (!target || enrichmentRunning.current) return;
         enrichmentRunning.current = true;
         enrichmentTried.current.add(target.id);
         void requestWordForms({ word: target.word, meaning: target.meaning, sourceLanguage: target.sourceLanguage })
-            .then(async (forms) => {
-                setCards((previous) => previous.map((card) => card.id === target.id ? { ...card, forms } : card));
+            .then(async (grammar) => {
+                const forms = { ...grammar, partOfSpeech: target.forms?.partOfSpeech ?? grammar.partOfSpeech };
                 const cloud = getCloudContext();
-                if (cloud) await saveWordForms(cloud.client, cloud.userId, cloud.workspaceId, target.id, forms);
+                if (cloud && !await saveWordForms(cloud.client, cloud.userId, cloud.workspaceId, target, forms)) return;
+                setCards((previous) => previous.map((card) => card.id === target.id && card.word === target.word
+                    && card.meaning === target.meaning && card.sourceLanguage === target.sourceLanguage ? { ...card, forms } : card));
             })
             .catch(() => undefined)
             .finally(() => {
@@ -135,7 +138,7 @@ export function ReviewProvider({ children, selectedIds }: { children: ReactNode;
     const clozeTried = useRef(new Set<string>());
     const clozeRunning = useRef(false);
     const upcomingNeedingCloze = queue.slice(0, 3).find((card) => card.reps > 0 && card.meaning.trim() && !card.clozeSentences
-        && (card.forms || !hasGrammarForms(card.sourceLanguage)) && !clozeTried.current.has(card.id) && !buildCloze(card));
+        && ((card.forms && !card.forms.typeOnly) || !hasGrammarForms(card.sourceLanguage)) && !clozeTried.current.has(card.id) && !buildCloze(card));
     useEffect(() => {
         const target = upcomingNeedingCloze;
         if (!target || clozeRunning.current) return;

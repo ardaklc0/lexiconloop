@@ -8,6 +8,8 @@ export type WordType = typeof wordTypes[number];
 // Grammar data for languages with articles/conjugation. Everything is optional: the AI fills what applies.
 export type WordForms = {
     partOfSpeech: WordType;
+    // Words can classify an entry before Review has generated its grammar.
+    typeOnly?: boolean;
     article?: string;
     plural?: string;
     gender?: string;

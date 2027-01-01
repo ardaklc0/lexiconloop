@@ -219,7 +219,7 @@ export async function insertFolder(client: SupabaseClient, userId: string, works
 
 export async function updateWord(client: SupabaseClient, userId: string, workspaceId: string, wordId: string, input: Pick<WordRecord, "word" | "meaning" | "exampleSentence" | "folderId" | "sourceLanguage" | "targetLanguage" | "cefrLevel" | "notes"> & { resetForms?: boolean }) {
     const { error } = await client.from("words").update({
-        // Grammar forms belong to the old spelling/language; the app fills them in again on the next review.
+        // Derived data belongs to the old spelling, meaning or source language.
         ...(input.resetForms ? { forms: null, word_family: null, cloze_sentences: null } : {}),
         word: input.word,
         meaning: input.meaning,
@@ -266,9 +266,15 @@ export async function deleteFolder(client: SupabaseClient, userId: string, works
     if (error) throw new Error(error.message);
 }
 
-export async function saveWordForms(client: SupabaseClient, userId: string, workspaceId: string, wordId: string, forms: WordForms) {
-    const { error } = await client.from("words").update({ forms }).eq("id", wordId).eq("user_id", userId).eq("workspace_id", workspaceId);
+export async function saveWordForms(client: SupabaseClient, userId: string, workspaceId: string, card: WordRecord, forms: WordForms) {
+    // A late classification must never replace an edited word or richer grammar from Review.
+    const query = client.from("words").update({ forms })
+        .eq("id", card.id).eq("user_id", userId).eq("workspace_id", workspaceId)
+        .eq("word", card.word).eq("meaning", card.meaning).eq("source_language", card.sourceLanguage);
+    if (forms.typeOnly) query.is("forms", null);
+    const { data, error } = await query.select("id");
     if (error) throw new Error(error.message);
+    return Boolean(data?.length);
 }
 
 export async function insertSentenceAttempt(client: SupabaseClient, userId: string, workspaceId: string, wordId: string, sentence: string, feedback: SentenceFeedback) {

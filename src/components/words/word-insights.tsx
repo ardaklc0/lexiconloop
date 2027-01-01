@@ -24,7 +24,7 @@ export function GrammarCard({ card }: { card: WordRecord }) {
     const visible = rows.filter((row): row is [string, string] => Boolean(row[1]));
     return <section className="surface-panel">
         <div className="panel-heading"><div><h2>Grammar</h2><p className="panel-subtitle">Forms you are quizzed on in reviews</p></div><BookOpenCheck size={17} color="var(--sage)" /></div>
-        {!forms
+        {!forms || forms.typeOnly
             ? <p className="stats-empty">Grammar data is added automatically when this word comes up in your review.</p>
             : visible.length || forms.inflected?.length
                 ? <div className="detail-stat-list">

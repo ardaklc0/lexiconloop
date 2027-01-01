@@ -1,28 +1,51 @@
 import { useEffect, useRef, useState } from "react";
+import { useAppData, type CloudContext } from "@/context/app-data-context";
+import { saveWordForms } from "@/lib/supabase/data";
 import { requestWordTypes } from "@/lib/api-client";
 import type { WordRecord, WordType } from "@/lib/types";
 
-// A label alone must not prevent full grammar enrichment in Review.
-const cache = new Map<string, WordType>();
+// Keep the AI result until its write succeeds, including across tab switches.
+const pendingWrites = new Map<string, WordType>();
 const keyFor = (card: WordRecord) => JSON.stringify([card.id, card.sourceLanguage, card.word, card.meaning]);
-const knownType = (card: WordRecord) => {
-    const type = card.forms?.partOfSpeech;
-    return type && type !== "other" ? type : cache.get(keyFor(card));
-};
-
+// The observer can still hold the old card until React commits the new list.
+const justSaved = new WeakMap<WordRecord, WordType>();
+const knownType = (card: WordRecord) => card.forms?.partOfSpeech ?? justSaved.get(card);
 const inFlight = new Map<string, Promise<void>>();
 const retryDelays = [2000, 10000];
 
+async function classifyAndSave(cards: WordRecord[], cloud: CloudContext, setCards: ReturnType<typeof useAppData>["setCards"]) {
+    const missing = cards.filter((card) => !pendingWrites.has(keyFor(card)));
+    if (missing.length) {
+        const types = await requestWordTypes(missing).catch(() => []);
+        missing.forEach((card, index) => {
+            const type = types[index];
+            if (type) pendingWrites.set(keyFor(card), type);
+        });
+    }
+    const saved = new Map<string, WordType>();
+    await Promise.allSettled(cards.map(async (card) => {
+        const key = keyFor(card);
+        const partOfSpeech = pendingWrites.get(key);
+        if (!partOfSpeech) return;
+        const written = await saveWordForms(cloud.client, cloud.userId, cloud.workspaceId, card, { partOfSpeech, typeOnly: true });
+        if (written) {
+            saved.set(key, partOfSpeech);
+            justSaved.set(card, partOfSpeech);
+        }
+    }));
+    if (!saved.size) return;
+    setCards((previous) => previous.map((card) => {
+        const partOfSpeech = saved.get(keyFor(card));
+        return partOfSpeech && !card.forms ? { ...card, forms: { partOfSpeech, typeOnly: true } } : card;
+    }));
+    saved.forEach((_, key) => pendingWrites.delete(key));
+}
+
 // Filtering or switching views can replace the observer while a batch is in flight.
-async function loadTypes(batch: WordRecord[], retry: boolean) {
+async function loadTypes(batch: WordRecord[], cloud: CloudContext, setCards: ReturnType<typeof useAppData>["setCards"]) {
     const missing = batch.filter((card) => !inFlight.has(keyFor(card)));
     if (missing.length) {
-        const request = requestWordTypes(missing).then((types) => {
-            missing.forEach((card, index) => {
-                const type = types[index];
-                if (type && (type !== "other" || retry)) cache.set(keyFor(card), type);
-            });
-        }).finally(() => {
+        const request = classifyAndSave(missing, cloud, setCards).finally(() => {
             missing.forEach((card) => inFlight.delete(keyFor(card)));
         });
         missing.forEach((card) => inFlight.set(keyFor(card), request));
@@ -31,6 +54,7 @@ async function loadTypes(batch: WordRecord[], retry: boolean) {
 }
 
 export function useWordTypes(cards: WordRecord[], listVisible: boolean, selecting: boolean) {
+    const { getCloudContext, setCards } = useAppData();
     const listRef = useRef<HTMLDivElement>(null);
     const [, refresh] = useState(0);
     const [unavailable, setUnavailable] = useState(() => new Set<string>());
@@ -64,10 +88,11 @@ export function useWordTypes(cards: WordRecord[], listVisible: boolean, selectin
                 schedule();
                 return;
             }
-            const retry = attempts.has(ready[0]);
-            const batch = ready.filter((card) => attempts.has(card) === retry).slice(0, 20);
+            const cloud = getCloudContext();
+            if (!cloud) return;
+            const batch = ready.slice(0, 20);
             running = true;
-            await loadTypes(batch, retry);
+            await loadTypes(batch, cloud, setCards);
             if (stopped) return;
             running = false;
             const failed: string[] = [];
@@ -106,7 +131,7 @@ export function useWordTypes(cards: WordRecord[], listVisible: boolean, selectin
             window.removeEventListener("online", onOnline);
             window.clearTimeout(timer);
         };
-    }, [cards, listVisible, selecting]);
+    }, [cards, listVisible, selecting, getCloudContext, setCards]);
 
     return { listRef, typeFor: (card: WordRecord) => knownType(card) ?? (unavailable.has(keyFor(card)) ? "—" : "…") };
 }
