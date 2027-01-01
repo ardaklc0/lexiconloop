@@ -47,8 +47,7 @@ function WordList() {
     const visibleCards = selectedOnly ? selected : matches;
     const wordFilterCount = filters.states.length + [filters.sourceLanguage, filters.targetLanguage, filters.folderId, filters.cefrLevel, filters.reviewStatus].filter((value) => value !== "all").length + (filters.searchFields.length < 4 ? 1 : 0);
 
-    const search = showQuiz || reviewIds || selectedOnly ? "" : filters.search.trim();
-    const types = useWordTypes(visibleCards, search, Boolean(selection));
+    const types = useWordTypes(visibleCards, !showQuiz && !reviewIds, Boolean(selection));
 
     function startQuiz() {
         if (!selected.length || quiz.quizGenerating) return;
@@ -101,13 +100,13 @@ function WordList() {
         }} onQuiz={startQuiz} onReview={() => setReviewIds(shuffle(selected.map((card) => card.id)))}
             selectedOnly={selectedOnly} setSelectedOnly={setSelectedOnly}
             generating={quiz.quizGenerating} moving={moving} setMoving={setMoving} />
-        {search && types.failed && <div className="form-note" role="status">Some word types are unavailable. <button className="text-button" onClick={types.retry}>Retry</button></div>}
+        {types.failed && <div className="form-note" role="status">Some word types are unavailable. <button className="text-button" onClick={types.retry}>Retry</button></div>}
         <div className="word-list" ref={types.listRef}>
             {visibleCards.length ? visibleCards.map((card, index) => {
                 const checked = selection?.has(card.id);
                 const type = types.typeFor(card);
                 const title = <><strong>{card.word}</strong>
-                    {search && (type || !types.failed) && <small className="word-type">{type ?? "…"}</small>}
+                    <small className="word-type">{type ?? (types.failed ? "—" : "…")}</small>
                 </>;
                 const content = <div className="word-main">
                     {selection ? <div className="word-title">{title}</div>

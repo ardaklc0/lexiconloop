@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { requestWordTypes } from "@/lib/api-client";
 import type { WordRecord, WordType } from "@/lib/types";
 
-// Keep search results separate from forms. A label alone must not prevent full grammar enrichment in Review.
+// A label alone must not prevent full grammar enrichment in Review.
 const cache = new Map<string, WordType>();
 const keyFor = (card: WordRecord) => JSON.stringify([card.id, card.sourceLanguage, card.word, card.meaning]);
 const knownType = (card: WordRecord) => {
@@ -10,14 +10,14 @@ const knownType = (card: WordRecord) => {
     return type && type !== "other" ? type : cache.get(keyFor(card));
 };
 
-export function useWordTypes(cards: WordRecord[], search: string, selecting: boolean) {
+export function useWordTypes(cards: WordRecord[], listVisible: boolean, selecting: boolean) {
     const listRef = useRef<HTMLDivElement>(null);
     const [, refresh] = useState(0);
     const [failed, setFailed] = useState(false);
     const [retry, setRetry] = useState(0);
     useEffect(() => {
         setFailed(false);
-        if (!search || !listRef.current) return;
+        if (!listVisible || !listRef.current) return;
         const pending = new Set<WordRecord>();
         const attempted = new Set<string>();
         let stopped = false;
@@ -54,7 +54,7 @@ export function useWordTypes(cards: WordRecord[], search: string, selecting: boo
             running = false;
         }
 
-        // A short query may match thousands of entries. Only classify results close to the viewport.
+        // Even with no search filter, only classify rows near the viewport.
         const observer = new IntersectionObserver((entries) => {
             for (const entry of entries) {
                 const card = cards[Number(entry.target.getAttribute("data-index"))];
@@ -70,7 +70,7 @@ export function useWordTypes(cards: WordRecord[], search: string, selecting: boo
             observer.disconnect();
             window.clearTimeout(timer);
         };
-    }, [cards, search, retry, selecting]);
+    }, [cards, listVisible, retry, selecting]);
 
     return { listRef, failed, retry: () => setRetry((n) => n + 1), typeFor: knownType };
 }
