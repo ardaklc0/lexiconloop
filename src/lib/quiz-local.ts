@@ -1,12 +1,11 @@
 import type { QuizQuestion } from "@/lib/api-client";
+import { shuffle } from "@/lib/quiz-selection";
 import { grammarLanguages } from "@/lib/grammar-languages";
 import { withoutArticle } from "@/lib/typed-answer";
 import type { WordRecord } from "@/lib/types";
 
 // A sentence the learner wrote earlier that contained mistakes, with its AI correction.
 export type ErroredSentence = { wordId: string; sentence: string; corrected: string; explanation: string };
-
-const shuffle = <T,>(items: T[]) => [...items].sort(() => Math.random() - 0.5);
 
 const articleChoices = (language: string) => (grammarLanguages[language]?.articles ?? "").split(",").map((item) => item.trim()).filter(Boolean);
 

@@ -235,6 +235,16 @@ export async function updateWord(client: SupabaseClient, userId: string, workspa
     if (error) throw new Error(error.message);
 }
 
+export async function moveWordsToFolder(client: SupabaseClient, userId: string, workspaceId: string, wordIds: string[], folderId: string) {
+    if (!wordIds.length) return [];
+    const { data, error } = await client.from("words")
+        .update({ folder_id: folderId || null, updated_at: new Date().toISOString() })
+        .eq("user_id", userId).eq("workspace_id", workspaceId)
+        .in("id", wordIds).select("id");
+    if (error) throw new Error(error.message);
+    return (data ?? []).map((row) => String(row.id));
+}
+
 export async function deleteWord(client: SupabaseClient, userId: string, workspaceId: string, wordId: string) {
     const { error } = await client.from("words").delete().eq("id", wordId).eq("user_id", userId).eq("workspace_id", workspaceId);
     if (error) throw new Error(error.message);

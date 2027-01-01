@@ -1,4 +1,5 @@
 import type { QuizQuestion } from "@/lib/api-client";
+import { quizWordKey as normalizeQuizText, shuffle } from "@/lib/quiz-selection";
 import { findWordInText, withoutArticle } from "@/lib/typed-answer";
 
 export type QuizCard = {
@@ -15,13 +16,12 @@ export type QuizCard = {
 
 export type NamedCard = QuizCard & { word: string };
 
-export const normalizeQuizText = (value: string) => value.normalize("NFKC").trim().toLocaleLowerCase();
+export { normalizeQuizText, shuffle };
 export const containsQuizPhrase = (text: string, phrase: string) => {
     const normalizedPhrase = normalizeQuizText(phrase);
     return Boolean(normalizedPhrase) && findWordInText(normalizeQuizText(text), normalizedPhrase) !== null;
 };
 
-export const shuffle = <T,>(items: T[]) => [...items].sort(() => Math.random() - 0.5);
 export const strings = (value: unknown) => (Array.isArray(value) ? value : []).filter((item): item is string => typeof item === "string" && Boolean(item.trim())).map((item) => item.trim());
 
 // Wrong options come from the learner's own words: same language first, then the same part of speech, so the right

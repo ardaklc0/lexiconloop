@@ -36,7 +36,7 @@ export async function POST(request: Request) {
             ? `FOCUS WORDS: ${JSON.stringify(focusWords)}. Make each of the first ${focusWords.length} questions practice a different focus word. Do not use non-focus words as question answers until every focus word has been used.`
             : "";
         const prompt = `You are creating a personalized vocabulary quiz.
-Create exactly ${questionCount} questions from the learner's word list below. Use a balanced mix of multiple-choice and fill-blank questions. Do not repeat a word until every word has been used; if more questions are requested than words available, reuse words with a different question format or context. This is quiz variation ${body.variation ?? "fresh"}; write fresh prompts and explanations.
+Create exactly ${questionCount} questions from the learner's word list below. Use a balanced mix of multiple-choice and fill-blank questions. Use each target word at most once. This is quiz variation ${body.variation ?? "fresh"}; write fresh prompts and explanations.
 ${focusInstructions}
 Write every explanation in ${feedbackLanguage}, in one short sentence that says why the answer is right.
 For multiple-choice questions, create exactly 4 different options: one correct answer and three plausible but clearly incorrect distractors. Make sure no distractor could also be correct.
@@ -63,43 +63,48 @@ ${JSON.stringify(cards.map((card) => ({ word: card.word, meaning: card.meaning, 
             const cleaned = cleanOptions(strings(question.options), answer);
             if (!cleaned || containsQuizPhrase(questionPrompt, cleaned.answer)) return null;
             return { type: "multiple-choice", prompt: questionPrompt, options: cleaned.options, answer: cleaned.answer, explanation, word: card.word };
-        }).filter((question): question is QuizQuestion => question !== null).slice(0, questionCount);
+        }).filter((question): question is QuizQuestion => question !== null);
 
-        const completedFocusWords = new Set<string>();
-        const completedQuestions = focusWords.length
-            ? questions.filter((question) => {
-                const word = normalizeQuizText(question.word);
-                if (!focusWordSet.has(word) || completedFocusWords.has(word)) return false;
-                completedFocusWords.add(word);
-                return true;
-            })
-            : [...questions];
-        let fallbackIndex = 0;
-        while (completedQuestions.length < questionCount && cards.length >= 4) {
-            const card = focusWords.length
-                ? cards.find((candidate) => focusWordSet.has(normalizeQuizText(candidate.word)) && !completedFocusWords.has(normalizeQuizText(candidate.word)))
-                : cards[fallbackIndex % cards.length];
-            if (!card) break;
-            if (!focusWords.length) fallbackIndex += 1;
-            completedFocusWords.add(normalizeQuizText(card.word));
+        const used = new Set<string>();
+        const completedQuestions = questions.filter((question) => {
+            const key = normalizeQuizText(question.word);
+            if ((focusWordSet.size && !focusWordSet.has(key)) || used.has(key)) return false;
+            used.add(key);
+            return true;
+        });
+        for (const card of cards) {
+            if (completedQuestions.length >= questionCount) break;
+            const key = normalizeQuizText(card.word);
+            if ((focusWordSet.size && !focusWordSet.has(key)) || used.has(key)) continue;
+            used.add(key);
             const gap = buildGapQuestion(card, cards);
             if (gap) {
                 completedQuestions.push(gap);
                 continue;
             }
+            if (!card.meaning?.trim()) continue;
             const distractors = pickDistractors(card, cards, false);
-            if (distractors.length < 3) break;
+            if (distractors.length < 3) {
+                completedQuestions.push({
+                    type: "typed",
+                    prompt: `Which ${card.sourceLanguage || "saved"} word or phrase means “${card.meaning.trim()}”?`,
+                    answer: card.word,
+                    explanation: `${card.word} means ${card.meaning.trim()}.`,
+                    word: card.word,
+                });
+                continue;
+            }
             completedQuestions.push({
                 type: "multiple-choice",
-                prompt: `Which word matches this meaning: "${card.meaning?.trim() || "the saved meaning"}"?`,
+                prompt: `Which word matches this meaning: "${card.meaning.trim()}"?`,
                 options: shuffle([card.word, ...distractors]),
                 answer: card.word,
-                explanation: `${card.word} means ${card.meaning?.trim() || "the saved meaning"}.`,
+                explanation: `${card.word} means ${card.meaning.trim()}.`,
                 word: card.word,
             });
         }
 
-        if (completedQuestions.length < Math.min(3, questionCount)) {
+        if (!completedQuestions.length) {
             return NextResponse.json({ error: "Gemini could not create enough quiz questions." }, { status: 502 });
         }
         return NextResponse.json({ questions: completedQuestions.slice(0, questionCount) });

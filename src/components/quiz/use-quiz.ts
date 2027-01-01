@@ -3,6 +3,7 @@ import { useAppData } from "@/context/app-data-context";
 import { screenState, useScreenState } from "@/hooks/use-screen-state";
 import { requestQuiz, type QuizQuestion } from "@/lib/api-client";
 import { judgeQuizAnswer, type QuizVerdict } from "@/lib/quiz-answers";
+import { pickQuizCards, quizWordKey, rememberQuiz, shuffle, type QuizSource } from "@/lib/quiz-selection";
 import { buildLocalQuestions } from "@/lib/quiz-local";
 import { loadErroredSentences, pullWordsForward } from "@/lib/supabase/data";
 import type { WordRecord } from "@/lib/types";
@@ -12,44 +13,44 @@ type QuizGenerationOptions = {
     cards?: WordRecord[];
     questionCount?: number;
     focusWords?: string[];
-    includeAllCards?: boolean;
 };
 
-export type QuizSource = "recent" | "random" | "weak";
+export type { QuizSource };
 export type QuizResult = { word: string; verdict: QuizVerdict };
 
 // Share of a quiz that is built from stored grammar data and earlier sentence corrections instead of the AI.
 const LOCAL_SHARE = 0.4;
 
-const questionsState = screenState<QuizQuestion[]>("quiz.questions", []);
-const indexState = screenState("quiz.index", 0);
-const answerState = screenState("quiz.answer", "");
-const submittedState = screenState("quiz.submitted", false);
-const generatingState = screenState("quiz.generating", false);
-const statusState = screenState("quiz.status", "");
+function sessionState(key: string) {
+    return {
+        questions: screenState<QuizQuestion[]>(key + ".questions", []),
+        index: screenState(key + ".index", 0),
+        answer: screenState(key + ".answer", ""),
+        submitted: screenState(key + ".submitted", false),
+        generating: screenState(key + ".generating", false),
+        status: screenState(key + ".status", ""),
+        results: screenState<QuizResult[]>(key + ".results", []),
+    };
+}
+
 const countState = screenState("quiz.count", 5);
-const sourceState = screenState<QuizSource>("quiz.source", "recent");
+const sourceState = screenState<QuizSource>("quiz.source", "random");
 const filtersState = screenState<QuizFilters>("quiz.filters", defaultQuizFilters);
-const resultsState = screenState<QuizResult[]>("quiz.results", []);
 
-const shuffle = <T,>(items: T[]) => [...items].sort(() => Math.random() - 0.5);
-
-// The higher, the more a word needs practice: forgotten often, hard, still being learned, short memory.
-const weaknessScore = (card: WordRecord) => card.lapses * 3 + card.difficulty + (card.state === "learning" ? 2 : 0) - Math.min(card.stability, 10) * 0.3;
-
-export function useQuiz() {
-    const { cards, setCards, getCloudContext } = useAppData();
-    const [quizQuestions, setQuizQuestions] = useScreenState(questionsState);
-    const [quizIndex, setQuizIndex] = useScreenState(indexState);
-    const [quizAnswer, setQuizAnswer] = useScreenState(answerState);
-    const [quizSubmitted, setQuizSubmitted] = useScreenState(submittedState);
-    const [quizGenerating, setQuizGenerating] = useScreenState(generatingState);
-    const [quizStatus, setQuizStatus] = useScreenState(statusState);
+export function useQuiz(mode: "review" | "selection" = "review") {
+    const { cards, setCards, getCloudContext, workspaceId } = useAppData();
+    const session = useMemo(() => sessionState(`quiz.${workspaceId}.${mode}`), [workspaceId, mode]);
+    const [quizQuestions, setQuizQuestions] = useScreenState(session.questions);
+    const [quizIndex, setQuizIndex] = useScreenState(session.index);
+    const [quizAnswer, setQuizAnswer] = useScreenState(session.answer);
+    const [quizSubmitted, setQuizSubmitted] = useScreenState(session.submitted);
+    const [quizGenerating, setQuizGenerating] = useScreenState(session.generating);
+    const [quizStatus, setQuizStatus] = useScreenState(session.status);
     const [quizCount, setQuizCount] = useScreenState(countState);
     const [quizSource, setQuizSource] = useScreenState(sourceState);
     const [filters, setFilters] = useScreenState(filtersState);
-    const [quizResults, setQuizResults] = useScreenState(resultsState);
-    const quizCards = useMemo(() => filterQuizCards(cards, filters), [cards, filters]);
+    const [quizResults, setQuizResults] = useScreenState(session.results);
+    const quizCards = useMemo(() => mode === "selection" ? [] : filterQuizCards(cards, filters), [cards, filters, mode]);
     const currentQuizQuestion = quizQuestions[quizIndex];
 
     const updateFilter = <K extends keyof QuizFilters>(key: K, value: QuizFilters[K]) =>
@@ -57,6 +58,7 @@ export function useQuiz() {
     const clearFilters = () => setFilters(defaultQuizFilters);
 
     async function generateQuiz(options: QuizGenerationOptions = {}) {
+        if (quizGenerating) return;
         const sourceCards = options.cards ?? quizCards;
         if (!sourceCards.length) {
             setQuizStatus("Add a few words before starting a quiz.");
@@ -70,18 +72,15 @@ export function useQuiz() {
         setQuizSubmitted(false);
         setQuizResults([]);
         try {
-            const focusing = Boolean(options.focusWords?.length);
-            let selectedCards = [...sourceCards];
-            if (!focusing && !options.cards) {
-                if (quizSource === "random") selectedCards = shuffle(selectedCards);
-                if (quizSource === "weak") selectedCards.sort((first, second) => weaknessScore(second) - weaknessScore(first));
-            }
-            const questionCount = Math.min(options.questionCount ?? quizCount, selectedCards.length);
-            const quizPool = selectedCards.slice(0, options.includeAllCards ? 100 : questionCount);
+            const focusCount = options.focusWords?.length ?? 0;
+            const limit = Math.min(50, Math.floor(options.questionCount ?? quizCount));
+            const quizPool = focusCount ? sourceCards.slice(0, 100)
+                : pickQuizCards(workspaceId, sourceCards, options.cards ? "random" : quizSource, limit);
+            const questionCount = focusCount ? Math.min(limit, focusCount) : quizPool.length;
 
             // Part of the quiz needs no AI: grammar questions from stored forms and earlier corrected sentences.
             let localQuestions: QuizQuestion[] = [];
-            if (!focusing) {
+            if (!focusCount) {
                 const cloud = getCloudContext();
                 const errored = cloud ? await loadErroredSentences(cloud.client, cloud.userId, cloud.workspaceId).catch(() => []) : [];
                 localQuestions = buildLocalQuestions(quizPool, errored, Math.round(questionCount * LOCAL_SHARE));
@@ -95,7 +94,7 @@ export function useQuiz() {
                 try {
                     aiQuestions = await requestQuiz({
                         questionCount: aiCount,
-                        focusWords: focusing ? options.focusWords : localQuestions.length ? aiWords.slice(0, aiCount) : undefined,
+                        focusWords: focusCount ? options.focusWords : aiWords,
                         variation: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
                         cards: quizPool.map((card) => ({
                             word: card.word,
@@ -111,10 +110,15 @@ export function useQuiz() {
                     });
                 } catch (error) {
                     if (!localQuestions.length) throw error;
-                    setQuizStatus("Some questions could not be generated, so this quiz is shorter.");
                 }
             }
-            setQuizQuestions(focusing ? aiQuestions : shuffle([...localQuestions, ...aiQuestions]));
+            const questions = [...localQuestions, ...aiQuestions].map((question) => ({
+                ...question,
+                wordId: quizPool.find((card) => quizWordKey(card.word) === quizWordKey(question.word))?.id,
+            }));
+            if (questions.length < questionCount) setQuizStatus("Some questions could not be generated, so this quiz is shorter.");
+            rememberQuiz(workspaceId, cards, questions.flatMap((question) => question.wordId ? [question.wordId] : []));
+            setQuizQuestions(focusCount ? questions : shuffle(questions));
         } catch (error) {
             setQuizStatus(error instanceof Error ? error.message : "Could not generate a quiz.");
         } finally {
@@ -123,8 +127,8 @@ export function useQuiz() {
     }
 
     // A missed word is brought back into today's review (its due time moves earlier, never later).
-    function bringBack(word: string) {
-        const card = cards.find((item) => item.word === word);
+    function bringBack(wordId?: string) {
+        const card = cards.find((item) => item.id === wordId);
         if (!card) return;
         const now = new Date().toISOString();
         if (new Date(card.dueAt).getTime() <= Date.now()) return;
@@ -138,7 +142,7 @@ export function useQuiz() {
         const verdict = judgeQuizAnswer(currentQuizQuestion, quizAnswer);
         setQuizResults((previous) => [...previous, { word: currentQuizQuestion.word, verdict }]);
         setQuizSubmitted(true);
-        if (verdict !== "correct" && options.reschedule) bringBack(currentQuizQuestion.word);
+        if (verdict !== "correct" && options.reschedule) bringBack(currentQuizQuestion.wordId);
     }
 
     function nextQuizQuestion() {

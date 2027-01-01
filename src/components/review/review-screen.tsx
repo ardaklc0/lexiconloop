@@ -77,7 +77,6 @@ export function ReviewScreen() {
         if (!uniqueFocusCards.length) return;
         const focusIds = new Set(uniqueFocusCards.map((card) => card.id));
         const quizPool = [...uniqueFocusCards, ...cards.filter((card) => !focusIds.has(card.id))].slice(0, 100);
-        quiz.setQuizSource("recent");
         setSessionPracticeQuiz(true);
         setShowReviewSummary(false);
         setShowQuiz(true);
@@ -85,7 +84,6 @@ export function ReviewScreen() {
             cards: quizPool,
             questionCount: uniqueFocusCards.length,
             focusWords: uniqueFocusCards.map((card) => card.word),
-            includeAllCards: true,
         });
     }
 
@@ -105,7 +103,7 @@ export function ReviewScreen() {
                 <div className="stage-head">
                     <div className="stage-progress"><strong>{isInitialDataLoading ? "Loading vocabulary..." : initialDataError ? "Could not load vocabulary" : `${queue.length} cards due`}</strong>{!isInitialDataLoading && !initialDataError && <span>{reviewCards.length} in your library{newWaiting > 0 ? ` · ${newWaiting} new waiting` : ""}</span>}</div>
                     {!isInitialDataLoading && !initialDataError && !showReviewSummary && <DailyGoalProgress />}
-                    <button className="ghost-button quiz-launch-button" onClick={() => setShowQuiz(true)} disabled={!quiz.quizCards.length}><ListChecks size={14} /> Quiz</button>
+                    <button className="ghost-button quiz-launch-button" onClick={() => setShowQuiz(true)} disabled={!cards.length}><ListChecks size={14} /> Quiz</button>
                     <button className="ghost-button quiz-launch-button" onClick={() => setShowStory(true)} disabled={!cards.length}><BookOpen size={14} /> Story</button>
                     <div className="review-controls">
                         {reviewSession?.entries.length ? <button type="button" className="ghost-button filter-toggle" onClick={() => setShowReviewSummary(true)}><Check size={14} /> Finish</button> : null}

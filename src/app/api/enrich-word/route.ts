@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { asText as text, geminiErrorResponse, generateJson, requireGeminiUser } from "@/lib/server/gemini";
 import { grammarLanguages } from "@/lib/grammar-languages";
-import { parseForms } from "@/lib/server/forms";
+import { parseForms, wordTypeInstructions } from "@/lib/server/forms";
 
 export async function POST(request: Request) {
     const auth = await requireGeminiUser();
@@ -19,7 +19,7 @@ export async function POST(request: Request) {
 WORD: "${word}" (${language})${text(body.meaning) ? `\nMEANING: "${text(body.meaning)}"` : ""}
 
 Return only valid JSON with exactly these keys:
-- partOfSpeech: one of "noun", "verb", "adjective", "other".
+- partOfSpeech: ${wordTypeInstructions}
 - article: nouns only. The definite article in the singular (${grammar.articles}). Empty string otherwise.
 - gender: nouns only. ${grammar.genderNote}. Empty string otherwise.
 - plural: nouns only. The plural form without article, e.g. "Hunde". Empty string if the noun has no plural.
@@ -28,7 +28,7 @@ Return only valid JSON with exactly these keys:
 - separablePrefix: ${grammar.separablePrefix ? "verbs only. The separable prefix, e.g. \"ab\" for abfahren. Empty string if the verb is not separable." : "always an empty string."}
 - inflected: array of up to 12 other surface forms that can show up in real sentences (plural, conjugated and participle forms, feminine or contracted forms), all lowercase, without articles and without WORD itself.
 
-If WORD is a phrase or does not fit, use "other" and leave the grammar fields empty. Never invent forms: leave a field empty when you are not sure. No markdown, no extra text.`;
+For phrases and idioms leave the grammar fields empty. Never invent forms: leave a field empty when you are not sure. No markdown, no extra text.`;
         const forms = parseForms(await generateJson(auth.apiKey, prompt));
         return NextResponse.json({ forms });
     } catch (error) {

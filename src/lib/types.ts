@@ -2,9 +2,12 @@ export type CardState = "new" | "learning" | "review" | "mastered";
 export type ReviewRating = "forgot" | "hard" | "good" | "easy";
 export type CefrLevel = "A1" | "A2" | "B1" | "B2" | "C1";
 
+export const wordTypes = ["noun", "verb", "adjective", "adverb", "phrase", "idiom", "pronoun", "preposition", "conjunction", "interjection", "determiner", "other"] as const;
+export type WordType = typeof wordTypes[number];
+
 // Grammar data for languages with articles/conjugation. Everything is optional: the AI fills what applies.
 export type WordForms = {
-    partOfSpeech: "noun" | "verb" | "adjective" | "other";
+    partOfSpeech: WordType;
     article?: string;
     plural?: string;
     gender?: string;

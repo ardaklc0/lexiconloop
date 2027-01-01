@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { GoogleGenerativeAI } from "@google/generative-ai";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
+import { wordTypeInstructions } from "@/lib/server/forms";
 
 type LanguageItem = {
     word?: string;
@@ -133,6 +134,7 @@ Analyze the word for a learner. Return only valid JSON with exactly this shape:
 {"sourceLanguage":"...","targetLanguage":"...","word":"...","meaning":"...","definition":"...","partOfSpeech":"...","cefrLevel":"A1|A2|B1|B2|C1","sourceExample":"...","targetExample":"...","wordFamily":[{"word":"...","translation":"...","category":"..."}],"synonyms":[{"word":"...","translation":"...","category":"..."}],"antonyms":[{"word":"...","translation":"...","category":"..."}],"usage":{"formal":"...","everyday":"...","academic":"...","whenToUse":"..."},"commonMistakes":[{"incorrect":"...","correct":"...","explanation":"..."}],"collocations":[{"phrase":"...","translation":"...","example":"..."}],"dialogue":[{"speaker":"A","source":"...","target":"..."}],"wordForms":[{"word":"...","translation":"...","category":"noun|verb|adjective|adverb"}],"etymology":{"rootLanguage":"...","root":"...","rootMeaning":"...","explanation":"...","confidence":"high|medium|low|unknown"}}
 
 Rules:
+- partOfSpeech: ${wordTypeInstructions}
 - meaning, definition, translations, and targetExample must be written only in TARGET LANGUAGE.
 - sourceExample must be written only in SOURCE LANGUAGE and naturally use WORD.
 - cefrLevel must be exactly one of A1, A2, B1, B2, or C1 and must describe WORD in SOURCE LANGUAGE.

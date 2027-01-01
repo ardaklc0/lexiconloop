@@ -1,7 +1,8 @@
-import type { CefrLevel, SentenceFeedback, Story, StoryFormat, WordFamily, WordForms } from "@/lib/types";
+import type { CefrLevel, SentenceFeedback, Story, StoryFormat, WordFamily, WordForms, WordRecord, WordType } from "@/lib/types";
 import type { WeeklyStats, WeeklySummary } from "@/lib/weekly-stats";
 
 export type QuizQuestion = {
+    wordId?: string;
     type: "multiple-choice" | "fill-blank" | "typed";
     prompt: string;
     options?: string[];
@@ -109,6 +110,13 @@ export async function requestRelatedWord(input: { sourceLanguage: string; target
     const { ok, data } = await postJson<{ meaning?: string; sourceExample?: string; cefrLevel?: CefrLevel }>("/api/generate-related-word", input);
     if (!ok || !data.sourceExample || !data.cefrLevel) throw new Error(data.error ?? "Could not prepare this related word.");
     return { meaning: data.meaning, sourceExample: data.sourceExample, cefrLevel: data.cefrLevel };
+}
+
+export async function requestWordTypes(cards: WordRecord[]) {
+    const entries = cards.map(({ word, meaning, sourceLanguage }) => ({ word, meaning, sourceLanguage }));
+    const { ok, data } = await postJson<{ types?: (WordType | null)[] }>("/api/word-types", { entries });
+    if (!ok || !data.types) throw new Error(data.error ?? "Could not identify word types.");
+    return data.types;
 }
 
 export async function requestWordForms(input: { word: string; meaning?: string; sourceLanguage: string }) {
