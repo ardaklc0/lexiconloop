@@ -823,7 +823,9 @@ select.workspace-picker {
 .card-topline {
     display: flex;
     justify-content: space-between;
-    gap: 10px;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 4px 10px;
     min-width: 0;
     color: var(--muted);
     font-family: "DM Mono", monospace;
@@ -839,6 +841,15 @@ select.workspace-picker {
 
 .card-topline span:last-child {
     text-align: right;
+}
+
+.card-face .card-topline {
+    justify-content: flex-start;
+    padding-right: 44px;
+}
+
+.card-topline .word-type {
+    letter-spacing: .04em;
 }
 
 .card-word {

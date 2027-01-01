@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Check, CircleHelp, Lightbulb, Volume2, X } from "lucide-react";
 import { useReview } from "@/context/review-context";
+import { useReviewWordType } from "@/components/words/use-word-types";
 import { speakWord } from "@/lib/speech";
 import { answerVariants, buildAttempt, buildCloze, MAX_HINT_LEVEL, maskWord, primaryAnswer, skippedAttempt, withoutArticle, type AnswerGrade, type RecallPrompt } from "@/lib/typed-answer";
 import type { WordRecord } from "@/lib/types";
@@ -20,6 +21,7 @@ const verdicts: Record<AnswerGrade, string> = {
 
 export function TypedCard({ card, prompt }: { card: WordRecord; prompt: RecallPrompt }) {
     const { typedAttempt, submitTypedAttempt } = useReview();
+    const type = useReviewWordType(card);
     const [value, setValue] = useState("");
     const [hintLevel, setHintLevel] = useState(0);
     const inputRef = useRef<HTMLInputElement>(null);
@@ -58,7 +60,11 @@ export function TypedCard({ card, prompt }: { card: WordRecord; prompt: RecallPr
 
     return <div className="flashcard-wrap typed-wrap">
         <div className="typed-card">
-            <div className="card-topline"><span>{topLabel}</span><span>{prompt.mode === "form" ? card.sourceLanguage : `${card.targetLanguage} → ${card.sourceLanguage}`}</span></div>
+            <div className="card-topline">
+                <span>{topLabel}</span>
+                {type && <small className="word-type">{type}</small>}
+                <span>{prompt.mode === "form" ? card.sourceLanguage : `${card.targetLanguage} → ${card.sourceLanguage}`}</span>
+            </div>
             {prompt.mode === "cloze"
                 ? <div className="typed-prompt typed-cloze">{prompt.before}<span className={`cloze-gap ${tone}`}>{checked ? answerText : "       "}</span>{prompt.after}</div>
                 : <div className="typed-prompt">{prompt.mode === "form" ? card.word : card.meaning}</div>}

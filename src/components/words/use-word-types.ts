@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { useAppData, type CloudContext } from "@/context/app-data-context";
 import { saveWordForms } from "@/lib/supabase/data";
 import { requestWordTypes } from "@/lib/api-client";
+import { hasGrammarForms } from "@/lib/grammar-languages";
 import type { WordRecord, WordType } from "@/lib/types";
 
 // Keep the AI result until its write succeeds, including across tab switches.
@@ -43,7 +44,7 @@ async function classifyAndSave(cards: WordRecord[], cloud: CloudContext, setCard
 
 // Filtering or switching views can replace the observer while a batch is in flight.
 async function loadTypes(batch: WordRecord[], cloud: CloudContext, setCards: ReturnType<typeof useAppData>["setCards"]) {
-    const missing = batch.filter((card) => !inFlight.has(keyFor(card)));
+    const missing = batch.filter((card) => !knownType(card) && !inFlight.has(keyFor(card)));
     if (missing.length) {
         const request = classifyAndSave(missing, cloud, setCards).finally(() => {
             missing.forEach((card) => inFlight.delete(keyFor(card)));
@@ -51,6 +52,17 @@ async function loadTypes(batch: WordRecord[], cloud: CloudContext, setCards: Ret
         missing.forEach((card) => inFlight.set(keyFor(card), request));
     }
     await Promise.allSettled(batch.map((card) => inFlight.get(keyFor(card))));
+}
+
+export function useReviewWordType(card: WordRecord) {
+    const { getCloudContext, setCards } = useAppData();
+    useEffect(() => {
+        // Review already requests full grammar (including the type) for supported languages.
+        if (card.forms || hasGrammarForms(card.sourceLanguage)) return;
+        const cloud = getCloudContext();
+        if (cloud) void loadTypes([card], cloud, setCards);
+    }, [card, getCloudContext, setCards]);
+    return knownType(card);
 }
 
 export function useWordTypes(cards: WordRecord[], listVisible: boolean, selecting: boolean) {
