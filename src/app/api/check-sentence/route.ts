@@ -46,7 +46,7 @@ Judge exactly the sentence above, nothing else. Return only valid JSON with exac
 - comment: one short sentence in ${feedbackLanguage}. If the learner did not use TARGET WORD, say so. Never praise a sentence that has errors.
 
 Only flag real mistakes and never invent errors. Do not return markdown or extra text.`;
-        const raw = await generateJson(auth.apiKey, prompt, 0.1, "gemini-2.5-flash");
+        const raw = await generateJson(auth.apiKey, prompt, 0.1);
 
         const used = knownUse ?? raw.usesTargetWord === true;
         const errors = (Array.isArray(raw.errors) ? raw.errors : [])

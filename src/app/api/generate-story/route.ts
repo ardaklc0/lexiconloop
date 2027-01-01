@@ -63,7 +63,7 @@ Return only valid JSON with exactly these keys:
 - questions: array of exactly 3 reading-comprehension questions about the text. Each is { "question", "options", "answer", "explanation" }. question and options are in ${sourceLanguage}, 3 options, "answer" is exactly one of the options, "explanation" is one short sentence in ${feedbackLanguage}.
 
 Never put a target word in a context that changes its meaning. No markdown, no extra text.`;
-            const raw = await generateJson(auth.apiKey, prompt, 0.8, "gemini-2.5-flash");
+            const raw = await generateJson(auth.apiKey, prompt, 0.8);
             const text = asText(raw.text);
             if (!text) return null;
             const highlights = (Array.isArray(raw.highlights) ? raw.highlights : [])

@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { GoogleGenerativeAI } from "@google/generative-ai";
+import { generateJson } from "@/lib/server/gemini";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 
 export async function POST(request: Request) {
@@ -19,11 +19,6 @@ export async function POST(request: Request) {
             return NextResponse.json({ error: "A word is required." }, { status: 400 });
         }
 
-        const client = new GoogleGenerativeAI(apiKey);
-        const model = client.getGenerativeModel({
-            model: "gemini-2.5-flash-lite",
-            generationConfig: { responseMimeType: "application/json", temperature: 0.2 },
-        });
         const source = sourceLanguage || "the source language";
         const target = targetLanguage || "English";
         const prompt = `You are a strict language-learning assistant.
@@ -36,9 +31,7 @@ WORD: "${word.trim()}"
 - sentence must be one short, natural example sentence written ONLY in SOURCE LANGUAGE (${source}) using WORD.
     - cefrLevel must be exactly one of A1, A2, B1, B2, or C1. Estimate the CEFR level of WORD in SOURCE LANGUAGE.
 Do not swap the languages. Do not return markdown or any extra text.`;
-        const result = await model.generateContent(prompt);
-        const text = result.response.text().replace(/^```(?:json)?\s*|\s*```$/gi, "").trim();
-        const parsed = JSON.parse(text) as { meaning?: string; sentence?: string; cefrLevel?: string; translation?: string };
+        const parsed = await generateJson<{ meaning?: string; sentence?: string; cefrLevel?: string; translation?: string }>(apiKey, prompt);
         const meaning = parsed.meaning?.trim() || parsed.translation?.trim() || "";
         const cefrLevel = ["A1", "A2", "B1", "B2", "C1"].includes(parsed.cefrLevel ?? "") ? parsed.cefrLevel : undefined;
 

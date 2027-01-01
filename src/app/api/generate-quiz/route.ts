@@ -47,7 +47,7 @@ Keep prompts concise. Return only valid JSON with this exact shape: {"questions"
 
 WORD LIST:
 ${JSON.stringify(cards.map((card) => ({ word: card.word, meaning: card.meaning, exampleSentence: card.exampleSentence, sourceLanguage: card.sourceLanguage, targetLanguage: card.targetLanguage, cefrLevel: card.cefrLevel })))}`;
-        const parsed = await generateJson(auth.apiKey, prompt, 0.35, "gemini-2.5-flash");
+        const parsed = await generateJson(auth.apiKey, prompt, 0.35);
         const questions = (Array.isArray(parsed.questions) ? parsed.questions : []).map((item): QuizQuestion | null => {
             if (!item || typeof item !== "object") return null;
             const question = item as Record<string, unknown>;

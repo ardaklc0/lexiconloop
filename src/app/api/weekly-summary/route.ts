@@ -28,7 +28,7 @@ Return only valid JSON with exactly these keys:
 - focus: 2 to 3 concrete, actionable suggestions for next week.
 
 Use only the numbers above, never invent statistics, and keep each sentence short. No markdown, no extra text.`;
-        const raw = await generateJson(auth.apiKey, prompt, 0.4, "gemini-2.5-flash");
+        const raw = await generateJson(auth.apiKey, prompt, 0.4);
         const summary: WeeklySummary = {
             headline: asText(raw.headline),
             highlights: lines(raw.highlights, 3),

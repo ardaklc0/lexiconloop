@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { GoogleGenerativeAI } from "@google/generative-ai";
+import { generateJson } from "@/lib/server/gemini";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { wordTypeInstructions } from "@/lib/server/forms";
 
@@ -120,11 +120,6 @@ export async function POST(request: Request) {
         const word = asText(body.word);
         if (!word) return NextResponse.json({ error: "A word is required." }, { status: 400 });
 
-        const client = new GoogleGenerativeAI(apiKey);
-        const model = client.getGenerativeModel({
-            model: "gemini-2.5-flash",
-            generationConfig: { responseMimeType: "application/json", temperature: 0.25 },
-        });
         const prompt = `You are a precise language-learning assistant.
 SOURCE LANGUAGE: ${sourceLanguage}
 TARGET LANGUAGE: ${targetLanguage}
@@ -149,9 +144,7 @@ Rules:
 - Give etymology only when you know it. Never invent a root. For uncertain or unavailable information, use empty strings and confidence "unknown".
 - Keep lists concise: up to 8 word-family items, 6 synonyms, and 6 antonyms.
 - Do not return markdown, commentary, or extra keys.`;
-        const result = await model.generateContent(prompt);
-        const text = result.response.text().replace(/^```(?:json)?\s*|\s*```$/gi, "").trim();
-        const parsed = JSON.parse(text) as TranslationResult;
+        const parsed = await generateJson<TranslationResult>(apiKey, prompt, 0.25);
         const normalized: TranslationResult = {
             sourceLanguage,
             targetLanguage,

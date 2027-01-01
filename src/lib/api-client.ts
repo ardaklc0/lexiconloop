@@ -115,7 +115,7 @@ export async function requestRelatedWord(input: { sourceLanguage: string; target
 export async function requestWordTypes(cards: WordRecord[]) {
     const entries = cards.map(({ word, meaning, sourceLanguage }) => ({ word, meaning, sourceLanguage }));
     const { ok, data } = await postJson<{ types?: (WordType | null)[] }>("/api/word-types", { entries });
-    if (!ok || !data.types) throw new Error(data.error ?? "Could not identify word types.");
+    if (!ok || !Array.isArray(data.types)) throw new Error(data.error ?? "Could not identify word types.");
     return data.types;
 }
 

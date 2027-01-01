@@ -100,13 +100,12 @@ function WordList() {
         }} onQuiz={startQuiz} onReview={() => setReviewIds(shuffle(selected.map((card) => card.id)))}
             selectedOnly={selectedOnly} setSelectedOnly={setSelectedOnly}
             generating={quiz.quizGenerating} moving={moving} setMoving={setMoving} />
-        {types.failed && <div className="form-note" role="status">Some word types are unavailable. <button className="text-button" onClick={types.retry}>Retry</button></div>}
         <div className="word-list" ref={types.listRef}>
             {visibleCards.length ? visibleCards.map((card, index) => {
                 const checked = selection?.has(card.id);
                 const type = types.typeFor(card);
                 const title = <><strong>{card.word}</strong>
-                    <small className="word-type">{type ?? (types.failed ? "—" : "…")}</small>
+                    <small className="word-type" title={type === "—" ? "Word type temporarily unavailable" : undefined}>{type}</small>
                 </>;
                 const content = <div className="word-main">
                     {selection ? <div className="word-title">{title}</div>

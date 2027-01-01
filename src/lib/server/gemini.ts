@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { GoogleGenerativeAI } from "@google/generative-ai";
+import { GoogleGenerativeAI, type Schema } from "@google/generative-ai";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 
 // Shared by the AI routes: signed-in user check, API key lookup, and one JSON-mode Gemini call.
@@ -13,14 +13,17 @@ export async function requireGeminiUser() {
     return { apiKey };
 }
 
-export async function generateJson(apiKey: string, prompt: string, temperature = 0.2, modelName = "gemini-2.5-flash-lite") {
+export async function generateJson<T = Record<string, unknown>>(
+    apiKey: string, prompt: string, temperature = 0.2,
+    responseSchema?: Schema,
+) {
     const model = new GoogleGenerativeAI(apiKey).getGenerativeModel({
-        model: modelName,
-        generationConfig: { responseMimeType: "application/json", temperature },
+        model: "gemini-3.5-flash-lite",
+        generationConfig: { responseMimeType: "application/json", temperature, responseSchema },
     });
     const result = await model.generateContent(prompt);
     const text = result.response.text().replace(/^```(?:json)?\s*|\s*```$/gi, "").trim();
-    return JSON.parse(text) as Record<string, unknown>;
+    return JSON.parse(text) as T;
 }
 
 export function geminiErrorResponse(error: unknown, fallback: string) {

@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { GoogleGenerativeAI } from "@google/generative-ai";
+import { generateJson } from "@/lib/server/gemini";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 
 const asText = (value: unknown) => typeof value === "string" ? value.trim() : "";
@@ -28,11 +28,6 @@ export async function POST(request: Request) {
         const relation = body.relation === "antonym" ? "antonym" : body.relation === "family" ? "family" : "synonym";
         if (!word || !meaning) return NextResponse.json({ error: "A related word and its meaning are required." }, { status: 400 });
 
-        const client = new GoogleGenerativeAI(apiKey);
-        const model = client.getGenerativeModel({
-            model: "gemini-2.5-flash-lite",
-            generationConfig: { responseMimeType: "application/json", temperature: 0.2 },
-        });
         const prompt = `You are preparing one vocabulary card.
 SOURCE LANGUAGE: ${sourceLanguage}
 TARGET LANGUAGE: ${targetLanguage}
@@ -49,9 +44,7 @@ Rules:
 - targetExample must be the natural translation of sourceExample in TARGET LANGUAGE.
 - cefrLevel must be exactly one of A1, A2, B1, B2, or C1 for WORD in SOURCE LANGUAGE.
 - Do not return markdown or extra keys.`;
-        const result = await model.generateContent(prompt);
-        const text = result.response.text().replace(/^```(?:json)?\s*|\s*```$/gi, "").trim();
-        const parsed = JSON.parse(text) as { meaning?: string; sourceExample?: string; targetExample?: string; cefrLevel?: string };
+        const parsed = await generateJson<{ meaning?: string; sourceExample?: string; targetExample?: string; cefrLevel?: string }>(apiKey, prompt);
         const normalized = {
             meaning: asText(parsed.meaning) || meaning,
             sourceExample: asText(parsed.sourceExample),
