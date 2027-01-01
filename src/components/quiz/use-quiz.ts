@@ -37,7 +37,7 @@ const countState = screenState("quiz.count", 5);
 const sourceState = screenState<QuizSource>("quiz.source", "random");
 const filtersState = screenState<QuizFilters>("quiz.filters", defaultQuizFilters);
 
-export function useQuiz(mode: "review" | "selection" = "review") {
+export function useQuiz(mode: "review" | "selection" | "set-practice" = "review") {
     const { cards, setCards, getCloudContext, workspaceId } = useAppData();
     const session = useMemo(() => sessionState(`quiz.${workspaceId}.${mode}`), [workspaceId, mode]);
     const [quizQuestions, setQuizQuestions] = useScreenState(session.questions);
@@ -50,7 +50,7 @@ export function useQuiz(mode: "review" | "selection" = "review") {
     const [quizSource, setQuizSource] = useScreenState(sourceState);
     const [filters, setFilters] = useScreenState(filtersState);
     const [quizResults, setQuizResults] = useScreenState(session.results);
-    const quizCards = useMemo(() => mode === "selection" ? [] : filterQuizCards(cards, filters), [cards, filters, mode]);
+    const quizCards = useMemo(() => mode === "review" ? filterQuizCards(cards, filters) : [], [cards, filters, mode]);
     const currentQuizQuestion = quizQuestions[quizIndex];
 
     const updateFilter = <K extends keyof QuizFilters>(key: K, value: QuizFilters[K]) =>

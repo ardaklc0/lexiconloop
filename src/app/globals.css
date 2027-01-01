@@ -498,6 +498,7 @@ select.workspace-picker {
 
 .review-stage::before {
     content: "";
+    pointer-events: none;
     position: absolute;
     width: 360px;
     height: 360px;
@@ -509,6 +510,7 @@ select.workspace-picker {
 
 .review-stage::after {
     content: "";
+    pointer-events: none;
     position: absolute;
     width: 220px;
     height: 220px;
@@ -1549,6 +1551,11 @@ select.workspace-picker {
 }
 
 @media (max-width: 820px) {
+    .selection-tools {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
     .word-row.selectable-word {
         grid-template-columns: auto minmax(0, 1fr) auto;
     }

@@ -19,11 +19,12 @@ const QuizScreen = dynamic(() => import("@/components/quiz/quiz-screen").then((m
 
 const filtersOpenState = screenState("review.filters-open", false);
 
-export function ReviewScreen() {
+export function ReviewScreen({ onCloseSet }: { onCloseSet?: () => void }) {
     const { cards, isInitialDataLoading, initialDataError } = useAppData();
     const { navigate, openAddWord } = useNavigation();
     const { isFlipped, setIsFlipped, reviewMode, setReviewMode, recallPrompt, typedAttempt, newWaiting, learnMoreNew, reviewSession, showReviewSummary, setShowReviewSummary, reviewCards, queue, currentCard, handleReview } = useReview();
-    const quiz = useQuiz();
+    const quiz = useQuiz(onCloseSet ? "set-practice" : "review");
+    const setComplete = Boolean(onCloseSet && !queue.length && reviewSession?.entries.length);
     const [reviewFiltersOpen, setReviewFiltersOpen] = useScreenState(filtersOpenState);
     // Not kept between visits: leaving the review screen closes the quiz.
     const [showQuiz, setShowQuiz] = useState(false);
@@ -31,25 +32,27 @@ export function ReviewScreen() {
     const [sessionPracticeQuiz, setSessionPracticeQuiz] = useState(false);
 
     useEffect(() => {
-        if (!showQuiz && !showReviewSummary && !isInitialDataLoading && !initialDataError && reviewSession?.entries.length && queue.length === 0) {
+        if (!onCloseSet && !showQuiz && !showReviewSummary && !isInitialDataLoading && !initialDataError && reviewSession?.entries.length && queue.length === 0) {
             setShowReviewSummary(true);
         }
-    }, [initialDataError, isInitialDataLoading, queue.length, reviewSession?.entries.length, setShowReviewSummary, showQuiz, showReviewSummary]);
+    }, [onCloseSet, initialDataError, isInitialDataLoading, queue.length, reviewSession?.entries.length, setShowReviewSummary, showQuiz, showReviewSummary]);
 
     // After rating, the next card should start at the top, not at the scroll position of the previous result.
     const currentCardKey = currentCard ? `${currentCard.id}-${currentCard.reps}` : "";
     useEffect(() => {
-        if (!currentCardKey) return;
+        if (!currentCardKey && !setComplete) return;
         // On phones the page scrolls inside .page-wrap, on desktop the window scrolls.
         const scroller = document.querySelector(".page-wrap");
         if (scroller && scroller.scrollTop > 0) scroller.scrollTo({ top: 0 });
         if (window.scrollY > 0) window.scrollTo({ top: 0 });
-    }, [currentCardKey]);
+    }, [currentCardKey, setComplete]);
 
     useEffect(() => {
+        if (showQuiz || showStory || showReviewSummary || !currentCard) return;
         const handleKey = (event: KeyboardEvent) => {
             const target = event.target as HTMLElement | null;
-            if (event.repeat || target?.closest("input, textarea, select")) return;
+            if (event.repeat || event.defaultPrevented || target?.closest("input, textarea, select")) return;
+            if ((event.key === " " || event.key === "Enter") && target?.closest("button, [role='button']")) return;
             if (recallPrompt) {
                 // Typed card: the answer is submitted from the form, never un-revealed again.
                 if (!isFlipped) return;
@@ -70,13 +73,14 @@ export function ReviewScreen() {
         };
         window.addEventListener("keydown", handleKey);
         return () => window.removeEventListener("keydown", handleKey);
-    }, [currentCard, handleReview, isFlipped, recallPrompt, setIsFlipped, typedAttempt]);
+    }, [currentCard, handleReview, isFlipped, recallPrompt, setIsFlipped, typedAttempt, showQuiz, showStory, showReviewSummary]);
 
     async function startSessionPractice(focusCards: WordRecord[]) {
         const uniqueFocusCards = Array.from(new Map(focusCards.map((card) => [card.id, card])).values()).slice(0, 5);
         if (!uniqueFocusCards.length) return;
         const focusIds = new Set(uniqueFocusCards.map((card) => card.id));
-        const quizPool = [...uniqueFocusCards, ...cards.filter((card) => !focusIds.has(card.id))].slice(0, 100);
+        const pool = onCloseSet ? reviewCards : cards;
+        const quizPool = [...uniqueFocusCards, ...pool.filter((card) => !focusIds.has(card.id))].slice(0, 100);
         setSessionPracticeQuiz(true);
         setShowReviewSummary(false);
         setShowQuiz(true);
@@ -91,7 +95,7 @@ export function ReviewScreen() {
         setShowQuiz(false);
         if (sessionPracticeQuiz) {
             setSessionPracticeQuiz(false);
-            setShowReviewSummary(true);
+            if (!onCloseSet) setShowReviewSummary(true);
         }
     }
 
@@ -101,18 +105,25 @@ export function ReviewScreen() {
         <div className="dashboard-grid">
             <section className="review-stage" aria-label="Review session">
                 <div className="stage-head">
-                    <div className="stage-progress"><strong>{isInitialDataLoading ? "Loading vocabulary..." : initialDataError ? "Could not load vocabulary" : `${queue.length} cards due`}</strong>{!isInitialDataLoading && !initialDataError && <span>{reviewCards.length} in your library{newWaiting > 0 ? ` · ${newWaiting} new waiting` : ""}</span>}</div>
-                    {!isInitialDataLoading && !initialDataError && !showReviewSummary && <DailyGoalProgress />}
-                    <button className="ghost-button quiz-launch-button" onClick={() => setShowQuiz(true)} disabled={!cards.length}><ListChecks size={14} /> Quiz</button>
-                    <button className="ghost-button quiz-launch-button" onClick={() => setShowStory(true)} disabled={!cards.length}><BookOpen size={14} /> Story</button>
-                    <div className="review-controls">
-                        {reviewSession?.entries.length ? <button type="button" className="ghost-button filter-toggle" onClick={() => setShowReviewSummary(true)}><Check size={14} /> Finish</button> : null}
+                    {onCloseSet ? <div className="stage-progress" aria-live="polite">
+                        <strong>Set review</strong>
+                        <span>{reviewCards.length - queue.length} / {reviewCards.length} reviewed</span>
+                    </div> : <>
+                        <div className="stage-progress"><strong>{isInitialDataLoading ? "Loading vocabulary..." : initialDataError ? "Could not load vocabulary" : `${queue.length} cards due`}</strong>{!isInitialDataLoading && !initialDataError && <span>{reviewCards.length} in your library{newWaiting > 0 ? ` · ${newWaiting} new waiting` : ""}</span>}</div>
+                        {!isInitialDataLoading && !initialDataError && !showReviewSummary && <DailyGoalProgress />}
+                        <button className="ghost-button quiz-launch-button" onClick={() => setShowQuiz(true)} disabled={!cards.length}><ListChecks size={14} /> Quiz</button>
+                        <button className="ghost-button quiz-launch-button" onClick={() => setShowStory(true)} disabled={!cards.length}><BookOpen size={14} /> Story</button>
+                    </>}
+                    {!setComplete && <div className="review-controls">
+                        {onCloseSet ? <button className="ghost-button filter-toggle" onClick={onCloseSet}><ArrowLeft size={14} /> Back to words</button>
+                            : reviewSession?.entries.length ? <button type="button" className="ghost-button filter-toggle" onClick={() => setShowReviewSummary(true)}><Check size={14} /> Finish</button> : null}
                         <button type="button" className={`ghost-button filter-toggle ${reviewMode === "typed" ? "active" : ""}`} aria-pressed={reviewMode === "typed"} title="Type answers instead of flipping cards" onClick={() => setReviewMode(reviewMode === "typed" ? "flip" : "typed")}><PenLine size={14} /> Typing</button>
-                        <button className={`ghost-button filter-toggle ${reviewFiltersOpen ? "active" : ""}`} onClick={() => setReviewFiltersOpen((value) => !value)}><Settings2 size={14} /> Filters</button>
-                    </div>
+                        {!onCloseSet && <button className={`ghost-button filter-toggle ${reviewFiltersOpen ? "active" : ""}`} onClick={() => setReviewFiltersOpen((value) => !value)}><Settings2 size={14} /> Filters</button>}
+                    </div>}
                 </div>
-                {reviewFiltersOpen && <ReviewFilterPanel />}
-                {isInitialDataLoading ? <div className="empty-stage" role="status"><div><h2>Loading your vocabulary...</h2><p>Your review queue is on its way.</p></div></div> : initialDataError ? <div className="empty-stage" role="alert"><div><X size={30} /><h2>Could not load your vocabulary.</h2><p>{initialDataError}</p><button className="primary-button" style={{ marginTop: 22 }} onClick={() => window.location.reload()}>Try again</button></div></div> : showReviewSummary && reviewSession ? <SessionSummary quizGenerating={quiz.quizGenerating} onStartPractice={(focusCards) => void startSessionPractice(focusCards)} /> : cards.length === 0 ? <div className="empty-stage"><div><BookOpenCheck size={30} /><h2>Your vocabulary starts here.</h2><p>Add your first word to start a review queue.</p><button className="primary-button" style={{ marginTop: 22 }} onClick={openAddWord}>Add your first word <ArrowRight size={14} /></button></div></div> : currentCard ? <>
+                {onCloseSet && !setComplete && <div className="stage-footnote">Ratings update your review schedule and daily progress.</div>}
+                {!onCloseSet && reviewFiltersOpen && <ReviewFilterPanel />}
+                {isInitialDataLoading ? <div className="empty-stage" role="status"><div><h2>Loading your vocabulary...</h2><p>Your review queue is on its way.</p></div></div> : initialDataError ? <div className="empty-stage" role="alert"><div><X size={30} /><h2>Could not load your vocabulary.</h2><p>{initialDataError}</p><button className="primary-button" style={{ marginTop: 22 }} onClick={() => window.location.reload()}>Try again</button></div></div> : (showReviewSummary || setComplete) && reviewSession ? <SessionSummary onCloseSet={onCloseSet} quizGenerating={quiz.quizGenerating} onStartPractice={(focusCards) => void startSessionPractice(focusCards)} /> : cards.length === 0 ? <div className="empty-stage"><div><BookOpenCheck size={30} /><h2>Your vocabulary starts here.</h2><p>Add your first word to start a review queue.</p><button className="primary-button" style={{ marginTop: 22 }} onClick={openAddWord}>Add your first word <ArrowRight size={14} /></button></div></div> : currentCard ? <>
                     {recallPrompt ? <TypedCard key={`typed-${currentCard.id}-${currentCard.reps}`} card={currentCard} prompt={recallPrompt} /> : <Flashcard card={currentCard} />}
                     {isFlipped && currentCard.reps >= 3 && <SentenceCoachToggle key={`coach-${currentCard.id}-${currentCard.reps}`} card={currentCard} />}
                     <div className="stage-actions review-rating-actions"><button className={`review-action forgot${typedAttempt?.suggested === "forgot" ? " suggested" : ""}`} disabled={!isFlipped} onClick={() => handleReview("forgot")}><ArrowLeft size={15} /> Forgot</button><button className={`review-action hard${typedAttempt?.suggested === "hard" ? " suggested" : ""}`} disabled={!isFlipped} onClick={() => handleReview("hard")}><Clock3 size={15} /> Hard</button><button className={`review-action good${typedAttempt?.suggested === "good" ? " suggested" : ""}`} disabled={!isFlipped} onClick={() => handleReview("good")}><Check size={15} /> Good</button><button className={`review-action easy${typedAttempt?.suggested === "easy" ? " suggested" : ""}`} disabled={!isFlipped} onClick={() => handleReview("easy")}><Sparkles size={15} /> Easy</button></div>

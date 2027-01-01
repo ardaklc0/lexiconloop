@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { CheckSquare, FolderInput, ListChecks } from "lucide-react";
+import { BookOpenCheck, CheckSquare, FolderInput, ListChecks } from "lucide-react";
 import { useAppData } from "@/context/app-data-context";
 import { moveWordsToFolder } from "@/lib/supabase/data";
 import { makeId } from "@/lib/ids";
@@ -22,12 +22,13 @@ type SelectionProps = {
     setSelectedOnly: (enabled: boolean) => void;
     onChange: (ids: Set<string> | null) => void;
     onQuiz: () => void;
+    onReview: () => void;
     generating: boolean;
     moving: boolean;
     setMoving: (moving: boolean) => void;
 };
 
-export function WordSelection({ visible, selection, selectedOnly, setSelectedOnly, onChange, onQuiz, generating, moving, setMoving }: SelectionProps) {
+export function WordSelection({ visible, selection, selectedOnly, setSelectedOnly, onChange, onQuiz, onReview, generating, moving, setMoving }: SelectionProps) {
     const { workspaceId, folders, cards, setCards, getCloudContext } = useAppData();
     const key = `lexicon-loop-quiz-sets:${workspaceId}`;
     const [sets, setSets] = useState(() => loadSets(key));
@@ -44,7 +45,7 @@ export function WordSelection({ visible, selection, selectedOnly, setSelectedOnl
             setSets(next);
             return true;
         } catch {
-            setMessage("Could not save quiz sets on this device.");
+            setMessage("Could not save word sets on this device.");
             return false;
         }
     }
@@ -102,12 +103,13 @@ export function WordSelection({ visible, selection, selectedOnly, setSelectedOnl
                 <button className="text-button" disabled={moving} onClick={() => { onChange(null); setPanel(null); setMessage(""); }}>Cancel</button>
             </> : <>
                 <span>Showing {visible.length} of {cards.length} words</span>
-                {sets.length > 0 && <button className="text-button" onClick={() => { setPanel(panel === "sets" ? null : "sets"); setMessage(""); }}>Quiz sets ({sets.length})</button>}
+                {sets.length > 0 && <button className="text-button" onClick={() => { setPanel(panel === "sets" ? null : "sets"); setMessage(""); }}>Word sets ({sets.length})</button>}
                 <button className="text-button" disabled={!cards.length} onClick={() => { onChange(new Set()); setPanel(null); setMessage(""); }}><CheckSquare size={14} /> Select</button>
             </>}
         </div>
-        {selection && <div className="selection-actions">
-            <button className="primary-button" disabled={!count || generating || moving} onClick={onQuiz}><ListChecks size={15} />Quiz</button>
+        {selection && <div className="selection-actions selection-tools">
+            <button className="primary-button" disabled={!count || moving} onClick={onReview}><BookOpenCheck size={15} />Review</button>
+            <button className="ghost-button" disabled={!count || generating || moving} onClick={onQuiz}><ListChecks size={15} />Quiz</button>
             <button className="ghost-button" disabled={!count || moving} onClick={() => setPanel(panel === "save" ? null : "save")}>Save set</button>
             <button className="ghost-button" disabled={!count || moving} onClick={() => setPanel(panel === "move" ? null : "move")}><FolderInput size={15} />Move</button>
         </div>}
@@ -124,17 +126,17 @@ export function WordSelection({ visible, selection, selectedOnly, setSelectedOnl
             if (!selection?.size || !name.trim()) return;
             if (sets.some((set) => set.name.toLowerCase() === name.trim().toLowerCase())) return setMessage("Choose a different set name.");
             if (!saveSets([...sets, { id: makeId(), name: name.trim(), ids: Array.from(selection) }])) return;
-            setMessage("Quiz set saved on this device.");
+            setMessage("Word set saved on this device.");
             setName("");
             setPanel(null);
         }}>
-            <input aria-label="Quiz set name" placeholder="Quiz set name" maxLength={60} value={name} onChange={(event) => { setName(event.target.value); setMessage(""); }} />
+            <input aria-label="Word set name" placeholder="Word set name" maxLength={60} value={name} onChange={(event) => { setName(event.target.value); setMessage(""); }} />
             <button className="ghost-button" disabled={!count || !name.trim()}>Save</button>
         </form>}
         {panel === "sets" && sets.map((set) => <div className="selection-bar" key={set.id}>
             <button className="text-button" onClick={() => openSet(set)}>{set.name} ({set.ids.length})</button>
             <button className="text-button" onClick={() => {
-                if (window.confirm(`Delete quiz set “${set.name}”? Your words will stay in the library.`)) saveSets(sets.filter((item) => item.id !== set.id));
+                if (window.confirm(`Delete word set “${set.name}”? Your words will stay in the library.`)) saveSets(sets.filter((item) => item.id !== set.id));
             }}>Delete set</button>
         </div>)}
         {message && <div role="status">{message}</div>}

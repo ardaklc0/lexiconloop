@@ -49,19 +49,23 @@ export function useReview() {
     return value;
 }
 
-export function ReviewProvider({ children }: { children: ReactNode }) {
+export function ReviewProvider({ children, selectedIds }: { children: ReactNode; selectedIds?: string[] }) {
     const { cards, logs, newCardsPerDay, setCards, setLogs, setSyncStatus, getCloudContext, workspaceId } = useAppData();
     const [filters, setFilters] = useState<ReviewFilters>(defaultReviewFilters);
     const [isFlipped, setIsFlipped] = useState(false);
     const [reviewSession, setReviewSession] = useState<ReviewSession | null>(null);
     const [showReviewSummary, setShowReviewSummary] = useState(false);
-    const [reviewMode, setReviewModeState] = useState<ReviewMode>("typed");
+    const [reviewMode, setReviewModeState] = useState<ReviewMode>(selectedIds ? "flip" : "typed");
     const [typedAttempt, setTypedAttempt] = useState<TypedAttempt | null>(null);
     const [enrichmentTick, setEnrichmentTick] = useState(0);
 
     // Changes only when another card becomes due, not every second.
     const latestPassedDueTime = useLatestPassedDueTime(cards);
-    const reviewCards = useMemo(() => filterReviewCards(cards, filters), [cards, filters]);
+    const reviewCards = useMemo(() => {
+        if (!selectedIds) return filterReviewCards(cards, filters);
+        const byId = new Map(cards.map((card) => [card.id, card]));
+        return selectedIds.map((id) => byId.get(id)).filter((card): card is WordRecord => Boolean(card));
+    }, [cards, filters, selectedIds]);
     // The new-word limit counts words whose first review was today (local day) plus any extra allowed today.
     const today = useToday();
     const todayKey = new Date(today).toDateString();
@@ -80,13 +84,16 @@ export function ReviewProvider({ children }: { children: ReactNode }) {
         });
     }, [extraKey]);
     const newWaiting = useMemo(
-        () => filters.dueMode === "due" ? limitNewCards(reviewCards.filter((card) => isDue(card, new Date(latestPassedDueTime))), allowedNew).waiting : 0,
-        [allowedNew, filters.dueMode, latestPassedDueTime, reviewCards],
+        () => !selectedIds && filters.dueMode === "due" ? limitNewCards(reviewCards.filter((card) => isDue(card, new Date(latestPassedDueTime))), allowedNew).waiting : 0,
+        [allowedNew, filters.dueMode, latestPassedDueTime, reviewCards, selectedIds],
     );
-    const queue = useMemo(
-        () => buildReviewQueue(reviewCards, filters.dueMode, filters.sort, new Date(latestPassedDueTime), allowedNew),
-        [allowedNew, filters.dueMode, filters.sort, latestPassedDueTime, reviewCards],
-    );
+    // A set is a single pass, independent of due dates. Failed saves remove the entry and restore the card.
+    const reviewedEntries = selectedIds ? reviewSession?.entries : undefined;
+    const queue = useMemo(() => {
+        if (!selectedIds) return buildReviewQueue(reviewCards, filters.dueMode, filters.sort, new Date(latestPassedDueTime), allowedNew);
+        const reviewed = new Set(reviewedEntries?.map((entry) => entry.wordId));
+        return reviewCards.filter((card) => !reviewed.has(card.id));
+    }, [allowedNew, filters.dueMode, filters.sort, latestPassedDueTime, reviewCards, reviewedEntries, selectedIds]);
     const currentCard = queue[0];
 
     // Cards never seen before (or without a meaning) are always shown the classic way.
@@ -98,7 +105,7 @@ export function ReviewProvider({ children }: { children: ReactNode }) {
     useEffect(() => {
         setIsFlipped(false);
         setTypedAttempt(null);
-    }, [workspaceId]);
+    }, [workspaceId, currentCard?.id, currentCard?.reps]);
 
     // Grammar forms are filled in lazily: the next few cards in the queue are enriched one at a time,
     // each word at most once per page load, so a failing request never loops.
@@ -148,15 +155,15 @@ export function ReviewProvider({ children }: { children: ReactNode }) {
     }, [enrichmentTick, getCloudContext, setCards, upcomingNeedingCloze]);
 
     useEffect(() => {
-        if (window.localStorage.getItem(reviewModeStorageKey) === "flip") setReviewModeState("flip");
-    }, []);
+        if (!selectedIds && window.localStorage.getItem(reviewModeStorageKey) === "flip") setReviewModeState("flip");
+    }, [selectedIds]);
 
     const setReviewMode = useCallback((mode: ReviewMode) => {
         setReviewModeState(mode);
         setIsFlipped(false);
         setTypedAttempt(null);
-        window.localStorage.setItem(reviewModeStorageKey, mode);
-    }, []);
+        if (!selectedIds) window.localStorage.setItem(reviewModeStorageKey, mode);
+    }, [selectedIds]);
 
     const submitTypedAttempt = useCallback((attempt: TypedAttempt) => {
         setTypedAttempt(attempt);

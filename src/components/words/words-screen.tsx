@@ -1,9 +1,11 @@
 import { useMemo, useState } from "react";
 import dynamic from "next/dynamic";
 import { useQuiz } from "@/components/quiz/use-quiz";
+import { ReviewScreen } from "@/components/review/review-screen";
+import { ReviewProvider } from "@/context/review-context";
 import { WordSelection } from "@/components/words/word-selection";
 import { useWordTypes } from "@/components/words/use-word-types";
-import { quizWordKey } from "@/lib/quiz-selection";
+import { quizWordKey, shuffle } from "@/lib/quiz-selection";
 import { Search, Settings2 } from "lucide-react";
 import { DueIn } from "@/components/ui/due-in";
 import { WordDetail } from "@/components/words/word-detail";
@@ -33,6 +35,7 @@ function WordList() {
     const [selectedOnly, setSelectedOnly] = useState(false);
     const [moving, setMoving] = useState(false);
     const [showQuiz, setShowQuiz] = useState(false);
+    const [reviewIds, setReviewIds] = useState<string[] | null>(null);
     const quiz = useQuiz("selection");
     const { openWordDetail } = useNavigation();
     const [filters, setFilters] = useScreenState(filtersState);
@@ -44,7 +47,7 @@ function WordList() {
     const visibleCards = selectedOnly ? selected : matches;
     const wordFilterCount = filters.states.length + [filters.sourceLanguage, filters.targetLanguage, filters.folderId, filters.cefrLevel, filters.reviewStatus].filter((value) => value !== "all").length + (filters.searchFields.length < 4 ? 1 : 0);
 
-    const search = showQuiz || selectedOnly ? "" : filters.search.trim();
+    const search = showQuiz || reviewIds || selectedOnly ? "" : filters.search.trim();
     const types = useWordTypes(visibleCards, search, Boolean(selection));
 
     function startQuiz() {
@@ -54,6 +57,10 @@ function WordList() {
         window.scrollTo({ top: 0 });
         void quiz.generateQuiz({ cards: selected, questionCount: selected.length });
     }
+
+    if (reviewIds) return <ReviewProvider selectedIds={reviewIds}>
+        <ReviewScreen onCloseSet={() => setReviewIds(null)} />
+    </ReviewProvider>;
 
     if (showQuiz) return <QuizScreen quiz={quiz} practice={false} onClose={() => setShowQuiz(false)}
         selection={{ size: new Set(selected.map((card) => quizWordKey(card.word))).size, start: startQuiz }} />;
@@ -91,7 +98,8 @@ function WordList() {
         <WordSelection visible={visibleCards} selection={selection} onChange={(ids) => {
             setSelection(ids);
             if (!ids?.size) setSelectedOnly(false);
-        }} onQuiz={startQuiz} selectedOnly={selectedOnly} setSelectedOnly={setSelectedOnly}
+        }} onQuiz={startQuiz} onReview={() => setReviewIds(shuffle(selected.map((card) => card.id)))}
+            selectedOnly={selectedOnly} setSelectedOnly={setSelectedOnly}
             generating={quiz.quizGenerating} moving={moving} setMoving={setMoving} />
         {search && types.failed && <div className="form-note" role="status">Some word types are unavailable. <button className="text-button" onClick={types.retry}>Retry</button></div>}
         <div className="word-list" ref={types.listRef}>
